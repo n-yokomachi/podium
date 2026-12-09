@@ -1,7 +1,7 @@
 fetch("/config").then(function (r) { return r.json(); }).then(function (config) {
   var $ = function (id) { return document.getElementById(id); };
   // 保存する値は登壇ごとに分ける
-  var PREFIX = "podium." + config.title + ".";
+  var PREFIX = "podium." + config.id + ".";
   var channel = new BroadcastChannel("podium");
 
   // 画面を読み込み直しても続きから再開できるように保存する。保存できない環境では保存なしで動く
@@ -15,7 +15,7 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
   // ---- タイマー ----
   var timer = (function () {
     // base: 止まっている間に数え終えたミリ秒。since: 動き始めた時刻（止まっている間はnull）
-    var s = load("timer", { base: 0, since: null, minutes: null });
+    var s = load("timer", { base: 0, since: null });
     function elapsed() { return s.base + (s.since ? Date.now() - s.since : 0); }
     function fmt(ms) {
       var sec = Math.floor(Math.abs(ms) / 1000), m = Math.floor(sec / 60);
@@ -29,8 +29,8 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
       // 発表の途中で誤って0に戻さないように、動いている間は戻せない
       $("reset").disabled = !!s.since || !e;
       var box = $("remain-box");
-      if (s.minutes > 0) {
-        var left = s.minutes * 60000 - e;
+      if (config.minutes > 0) {
+        var left = config.minutes * 60000 - e;
         $("remain").textContent = (left < 0 ? "+" : "") + fmt(left);
         box.classList.toggle("over", left < 0);
         box.classList.toggle("warn", left >= 0 && left < 120000);
@@ -51,18 +51,33 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
       // 最初にスライドを進めたときに自動で始める。一時停止した後は自動で再開しない
       startOnce: function () { if (!s.since && !s.base) toggle(); },
       reset: function () { s.base = 0; s.since = null; save("timer", s); draw(); },
-      minutes: function (v) {
-        if (v === undefined) return s.minutes;
-        s.minutes = v; save("timer", s); draw();
-      },
     };
   })();
   $("toggle").addEventListener("click", timer.toggle);
   $("reset").addEventListener("click", timer.reset);
-  $("minutes").addEventListener("input", function () { timer.minutes(Number(this.value) || 0); });
-  // 画面で変えた持ち時間が保存されていればそれを使い、無ければ設定の値を使う
-  if (timer.minutes() == null) timer.minutes(config.minutes);
-  $("minutes").value = timer.minutes() || "";
+
+  // ---- 設定 ----
+  // 題名、持ち時間、スライドのフォルダ、台本のファイルをdeck.jsonに保存する
+  var form = $("settings-form");
+  $("gear").addEventListener("click", function () {
+    ["title", "minutes", "slides", "notes"].forEach(function (k) { form.elements[k].value = config[k]; });
+    $("settings-error").textContent = "";
+    $("settings").showModal();
+  });
+  $("settings-cancel").addEventListener("click", function () { $("settings").close(); });
+  form.addEventListener("submit", function (e) {
+    e.preventDefault();
+    var body = {};
+    ["title", "minutes", "slides", "notes"].forEach(function (k) { body[k] = form.elements[k].value; });
+    fetch("/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json(); })
+      .then(function (r) {
+        if (r.error) { $("settings-error").textContent = r.error; return; }
+        // スライドと台本が差し替わるので、閲覧者の画面も発表者の画面も読み込み直す
+        channel.postMessage({ type: "reload" });
+        location.reload();
+      });
+  });
 
   // ---- スライドの位置 ----
   var cur = 0, count = null, lastPong = 0;
@@ -261,7 +276,7 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
   });
   $("upnext").addEventListener("click", function () { goto(cur + 1, true); });
   document.addEventListener("keydown", function (e) {
-    if (e.metaKey || e.ctrlKey || e.altKey || e.target.tagName === "INPUT") return;
+    if (e.metaKey || e.ctrlKey || e.altKey || e.target.tagName === "INPUT" || $("settings").open) return;
     switch (e.key) {
       case "ArrowRight": case "PageDown": case " ": case "Enter": goto(cur + 1, true); break;
       case "ArrowLeft": case "PageUp": case "Backspace": goto(cur - 1, true); break;

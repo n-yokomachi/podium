@@ -30,10 +30,30 @@ function locate(p) {
   if (p.startsWith("~/")) p = path.join(os.homedir(), p.slice(2));
   return path.resolve(deckDir, p);
 }
+const deckFile = path.join(deckDir, "deck.json");
 // 発表の途中で台本や設定を直しても読み込み直せるように、要求のたびに読む
+function raw() {
+  const c = JSON.parse(fs.readFileSync(deckFile, "utf8"));
+  return { title: c.title || path.basename(deckDir), minutes: c.minutes || 0, slides: c.slides || "", notes: c.notes || "" };
+}
 function config() {
-  const c = JSON.parse(fs.readFileSync(path.join(deckDir, "deck.json"), "utf8"));
-  return { title: c.title || path.basename(deckDir), minutes: c.minutes || 0, slides: locate(c.slides), notes: c.notes ? locate(c.notes) : null };
+  const c = raw();
+  return { ...c, slides: locate(c.slides), notes: c.notes ? locate(c.notes) : null };
+}
+// 設定の画面から届いた値を検査してdeck.jsonに書く。問題があれば、その説明を返す
+function saveConfig(body) {
+  const c = {
+    title: String(body.title || "").trim(),
+    minutes: Math.max(0, Math.round(Number(body.minutes) || 0)),
+    slides: String(body.slides || "").trim(),
+    notes: String(body.notes || "").trim(),
+  };
+  if (!c.title) return "題名を入れてください";
+  if (!c.slides || !fs.existsSync(path.join(locate(c.slides), "index.html"))) return "スライドのフォルダにindex.htmlがありません";
+  if (c.notes && !(fs.existsSync(locate(c.notes)) && fs.statSync(locate(c.notes)).isFile())) return "台本のファイルがありません";
+  if (!c.notes) delete c.notes;
+  fs.writeFileSync(deckFile, JSON.stringify(c, null, 2) + "\n");
+  return null;
 }
 
 function send(res, status, type, body) {
@@ -60,10 +80,22 @@ http.createServer((req, res) => {
   try {
     const url = new URL(req.url, "http://localhost");
     const p = decodeURIComponent(url.pathname);
+    if (p === "/config" && req.method === "POST") {
+      // ほかのサイトのページからの書き込みを受け付けない
+      if (req.headers.origin !== `http://${req.headers.host}`) return send(res, 403, "text/plain", "forbidden");
+      let data = "";
+      req.on("data", (chunk) => { data += chunk; });
+      req.on("end", () => {
+        let error;
+        try { error = saveConfig(JSON.parse(data)); } catch (e) { error = String(e.message || e); }
+        send(res, error ? 400 : 200, TYPES[".json"], JSON.stringify({ error }));
+      });
+      return;
+    }
     const c = config();
     if (p === "/") return sendFile(res, appDir, "presenter.html");
     if (p.startsWith("/app/")) return sendFile(res, appDir, p.slice(5));
-    if (p === "/config") return send(res, 200, TYPES[".json"], JSON.stringify({ title: c.title, minutes: c.minutes, notes: !!c.notes }));
+    if (p === "/config") return send(res, 200, TYPES[".json"], JSON.stringify({ id: path.basename(deckDir), ...raw() }));
     if (p === "/notes") {
       if (!c.notes) return send(res, 404, "text/plain", "");
       return send(res, 200, TYPES[".md"], fs.readFileSync(c.notes));

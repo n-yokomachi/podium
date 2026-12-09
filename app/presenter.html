@@ -20,15 +20,33 @@
   <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
   <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.6-5.9M4 4v5h5"/></symbol>
   <symbol id="i-reload" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v5h-5"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
   <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></symbol>
 </svg>
 
 <header>
   <h1 id="title"></h1>
-  <button id="open" class="icon" type="button" title="閲覧者の画面を開く" aria-label="閲覧者の画面を開く">
-    <svg><use href="#i-screen"/></svg><span class="dot"></span>
-  </button>
+  <span class="tools">
+    <button id="gear" class="icon" type="button" title="設定" aria-label="設定"><svg><use href="#i-gear"/></svg></button>
+    <button id="open" class="icon" type="button" title="閲覧者の画面を開く" aria-label="閲覧者の画面を開く">
+      <svg><use href="#i-screen"/></svg><span class="dot"></span>
+    </button>
+  </span>
 </header>
+
+<dialog id="settings">
+  <form id="settings-form" method="dialog">
+    <label>題名<input name="title" type="text" required></label>
+    <label>持ち時間（分）<input name="minutes" type="number" min="0" max="999" step="1" inputmode="numeric"></label>
+    <label>スライドのフォルダ<input name="slides" type="text" required spellcheck="false"></label>
+    <label>台本のファイル<input name="notes" type="text" spellcheck="false"></label>
+    <p id="settings-error" class="error" role="alert"></p>
+    <div class="actions">
+      <button class="icon text" type="button" id="settings-cancel">キャンセル</button>
+      <button class="icon text primary" type="submit">保存</button>
+    </div>
+  </form>
+</dialog>
 
 <main>
   <section class="left">
@@ -53,7 +71,6 @@
           <button id="toggle" class="icon" type="button" title="タイマーの開始と一時停止（T）" aria-label="タイマーの開始と一時停止"><svg><use id="toggle-icon" href="#i-play"/></svg></button>
           <button id="reset" class="icon" type="button" title="タイマーを0に戻す" aria-label="タイマーを0に戻す"><svg><use href="#i-reset"/></svg></button>
         </div>
-        <label class="row" title="持ち時間（分）"><svg><use href="#i-hourglass"/></svg><input id="minutes" type="number" min="0" max="999" step="1" inputmode="numeric" aria-label="持ち時間（分）"><span class="unit">分</span></label>
         <div class="row" title="今の時刻"><svg><use href="#i-clock"/></svg><span id="clock" class="num"></span></div>
       </div>
     </div>

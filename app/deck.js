@@ -31,6 +31,8 @@
       if (role !== "next") go(m.n, m.animate);
       else go(m.count ? Math.min(m.n + 1, m.count - 1) : m.n + 1, false);
     } else if (m.type === "hello") tell("ready");
+    // 設定でスライドが差し替わったときに読み込み直す
+    else if (m.type === "reload") location.reload();
     else if (m.type === "ping" && role === "audience") tell("pong");
   };
   // 閲覧者の画面で直接スライドを進めたときも、発表者の画面が追従できるように知らせる
