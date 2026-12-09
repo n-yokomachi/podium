@@ -2,3 +2,7 @@
 decks/*/
 node_modules/
 .DS_Store
+# Even G2の画面のキーと、Even Hubのパッケージ
+.g2key
+g2pack/
+*.ehpk

@@ -28,7 +28,8 @@
 </main>
 <script type="module">
 // Even Appの中のWebViewで動く。PCから届いた台本をメガネに出し、メガネのマイクの音をPCへ送る
-const key = location.search;
+// Even Hubのパッケージでは、PCの場所とキーをtools/g2pack.mjsが埋め込む
+const at = window.PODIUM || { base: ".", key: location.search };
 const $ = (id) => document.getElementById(id);
 function show(id, text, ok) { $(id).textContent = text; $(id).className = ok ? "ok" : "ng"; }
 
@@ -37,7 +38,7 @@ const SEND = 3200; // PCへ1度に送る音の大きさ（バイト）。16kHz�
 
 let bridge = null, sdk = null;
 try {
-  sdk = await import("./sdk.js" + key);
+  sdk = await import("./sdk.js" + location.search);
   bridge = await sdk.waitForEvenAppBridge();
   const result = await bridge.createStartUpPageContainer({
     containerTotalNum: 1,
@@ -71,6 +72,7 @@ let micOn = false;
 async function setMic(on) {
   if (on === micOn || !bridge) return;
   micOn = on;
+  show("mic", on ? "オンにしています" : "オフにしています", false);
   const ok = await bridge.audioControl(on, sdk.AudioInputSource.Glasses).catch(() => false);
   if (on && !ok) { micOn = false; return show("mic", "オンにできませんでした", false); }
   show("mic", on ? "オン" : "オフ", on);
@@ -80,7 +82,7 @@ function flush() {
   if (sending || size < SEND) return;
   const pcm = new Blob(chunks);
   chunks = []; size = 0; sending = true;
-  fetch("./audio" + key, { method: "POST", body: pcm }).catch(() => {}).finally(() => { sending = false; flush(); });
+  fetch(at.base + "/audio" + at.key, { method: "POST", body: pcm }).catch(() => {}).finally(() => { sending = false; flush(); });
 }
 
 if (bridge) {
@@ -98,7 +100,7 @@ if (bridge) {
 }
 
 // ---- PCとの接続 ----
-const source = new EventSource("./state" + key);
+const source = new EventSource(at.base + "/state" + at.key);
 source.onopen = () => show("pc", "つながっています", true);
 source.onerror = () => show("pc", "つながっていません", false);
 source.onmessage = (e) => {

@@ -87,7 +87,10 @@ function sendFile(res, root, rel, inject) {
 // ---- Even G2との連携 ----
 // メガネの画面はEven Appの中のWebViewで動くので、スマートフォンからこのサーバーへつなぐ。
 // スマートフォンに見せるのは/g2/の下だけにして、起動のたびに作るキーを付けたURLでだけ受け付ける
-const g2Key = crypto.randomBytes(8).toString("hex");
+// メガネの画面のURLに付けるキー。Even Hubのパッケージに埋め込めるように、起動し直しても変えない
+const keyFile = path.join(path.dirname(appDir), ".g2key");
+if (!fs.existsSync(keyFile)) fs.writeFileSync(keyFile, crypto.randomBytes(8).toString("hex"), { mode: 0o600 });
+const g2Key = fs.readFileSync(keyFile, "utf8").trim();
 const sdkFile = path.join(path.dirname(appDir), "node_modules/@evenrealities/even_hub_sdk/dist/index.js");
 // stateはメガネに出す文とマイクのオンとオフ。glassesはメガネの画面への接続、feedsは発表者の画面への接続
 const g2 = { state: JSON.stringify({ text: "", mic: false }), glasses: new Set(), feeds: new Set() };
@@ -138,8 +141,11 @@ http.createServer((req, res) => {
   try {
     const url = new URL(req.url, "http://localhost");
     const p = decodeURIComponent(url.pathname);
-    const local = ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress);
+    // このPCのプロキシ（tailscale serveなど）が中継した要求は、PCの外からの要求として扱う
+    const local = ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress) && !req.headers["x-forwarded-for"];
     if (p.startsWith("/g2/")) {
+      // Even Hubのパッケージにしたメガネの画面は、別のオリジンから台本を受けて音を送る
+      if (!local) res.setHeader("Access-Control-Allow-Origin", "*");
       if (!local && !(raw().voice === "g2" && url.searchParams.get("k") === g2Key)) return send(res, 403, "text/plain", "forbidden");
       return serveG2(req, res, p, local);
     }
