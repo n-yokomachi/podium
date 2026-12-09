@@ -86,6 +86,7 @@ http.createServer((req, res) => {
       // ほかのサイトのページからの書き込みを受け付けない
       if (req.headers.origin !== `http://${req.headers.host}`) return send(res, 403, "text/plain", "forbidden");
       let data = "";
+      req.setEncoding("utf8");
       req.on("data", (chunk) => { data += chunk; });
       req.on("end", () => {
         let error;
@@ -100,6 +101,7 @@ http.createServer((req, res) => {
       if (req.headers.origin !== `http://${req.headers.host}`) return send(res, 403, "text/plain", "forbidden");
       if (!c.notes) return send(res, 404, "text/plain", "");
       let data = "";
+      req.setEncoding("utf8");
       req.on("data", (chunk) => { data += chunk; });
       req.on("end", () => {
         try {
