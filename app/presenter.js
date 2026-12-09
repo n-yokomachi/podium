@@ -68,7 +68,8 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
   var cur = 0, count = null, lastPong = 0;
   // 台本の節は既定でスライドと同じ番号になる。shiftは台本だけを動かした分のずれ。
   // blocksは節をさらに分けた単位で、blockが今のブロック、first[節]がその節の最初のブロックである
-  var blocks = [], first = [], block = 0, shift = 0, follower = null;
+  // scrolledは台本の表示を最後に送ったブロック
+  var blocks = [], first = [], block = 0, shift = 0, follower = null, scrolled = -1;
 
   function sendGo(animate) { channel.postMessage({ type: "go", n: cur, count: count, animate: animate }); }
   function goto(n, animate) {
@@ -148,9 +149,13 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
       el.classList.toggle("prev", i === block - 1);
     });
     // 直前のブロックは話し終わる途中なので、画面に残す。直前のブロックが長いときは今のブロックが隠れない所まで送る
-    var top = function (i) { return els[i].offsetTop - box.offsetTop; };
-    var to = block ? Math.max(top(block - 1), top(block) - box.clientHeight * 0.45) : 0;
-    box.scrollTo({ top: to - 8, behavior: "smooth" });
+    // 送るのはブロックが変わったときだけにする。手でスクロールした位置を、同じブロックにいる間は動かさない
+    if (block !== scrolled) {
+      scrolled = block;
+      var top = function (i) { return els[i].offsetTop - box.offsetTop; };
+      var to = block ? Math.max(top(block - 1), top(block) - box.clientHeight * 0.45) : 0;
+      box.scrollTo({ top: to - 8, behavior: "smooth" });
+    }
     // 手で動かしたブロックに、話した内容の照合の位置を合わせる
     if (follower.block() !== block) follower.seek(block);
   }
@@ -164,7 +169,7 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
     fetch("/notes").then(function (r) { return r.ok ? r.text() : ""; }).then(function (text) {
       var sections = text.split(/^---[ \t]*$/m).map(function (s) { return s.trim(); });
       if (sections.length === 1 && !sections[0]) sections = [];
-      blocks = []; first = []; block = 0;
+      blocks = []; first = []; block = 0; scrolled = -1;
       sections.forEach(function (s, i) {
         first.push(blocks.length);
         split(s).forEach(function (t) { blocks.push({ text: t, section: i }); });
