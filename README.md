@@ -142,6 +142,7 @@ Even G2 ──Bluetooth── Even App（スマートフォン） ──Wi-Fi─
 4. `npx @evenrealities/evenhub-cli pack g2pack/app.json g2pack/app -o podium.ehpk`でパッケージにする
 5. `npx @evenrealities/evenhub-cli login`でログインして`create`でアプリを作る。`promote <バージョン> --to beta`と`testers add <メールアドレス>`で自分に配る
 
+- 2回目からは`tools/start-g2.sh decks/<名前>`で起動する。Tailscaleをつないでpodiumをtailnetに出してからサーバーを起動する
 - パッケージにはPCのホスト名とキーが入る。`g2pack/`と`.ehpk`はgitで管理しない
 - `app/g2.html`を直したときは`--version`を上げて3からやり直して`upload`する
 - この経路ではPCとスマートフォンが同じWi-Fiにいなくてもつながる。どちらもインターネットにつながっている必要がある
