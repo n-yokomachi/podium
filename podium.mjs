@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import crypto from "node:crypto";
+import { spawn, execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const args = process.argv.slice(2);
@@ -40,6 +41,7 @@ function raw() {
   return {
     title: c.title || path.basename(deckDir), minutes: c.minutes || 0, slides: c.slides || "", notes: c.notes || "",
     advance: c.advance === "done" ? "done" : "early", voice: c.voice === "g2" ? "g2" : "pc",
+    engine: c.engine === "mac" ? "mac" : "chrome",
   };
 }
 function config() {
@@ -55,6 +57,7 @@ function saveConfig(body) {
     notes: String(body.notes || "").trim(),
     advance: body.advance === "done" ? "done" : "early",
     voice: body.voice === "g2" ? "g2" : "pc",
+    engine: body.engine === "mac" ? "mac" : "chrome",
   };
   if (!c.title) return "題名を入れてください";
   if (!c.slides || !fs.existsSync(path.join(locate(c.slides), "index.html"))) return "スライドのフォルダにindex.htmlがありません";
@@ -108,6 +111,33 @@ function body(req, done) {
   req.on("data", (chunk) => chunks.push(chunk));
   req.on("end", () => done(Buffer.concat(chunks)));
 }
+// ---- macOSの音声認識 ----
+// 設定の音声認識がmacOSのときは、tools/hearに音を流して、返ってきた文を発表者の画面へ渡す
+const hearSource = path.join(path.dirname(appDir), "tools/hear.swift"), hearFile = path.join(path.dirname(appDir), "tools/hear");
+let hearing = null;
+function hearStart() {
+  if (hearing) return;
+  // 実行ファイルが無いか元のファイルより古ければビルドする
+  if (!fs.existsSync(hearFile) || fs.statSync(hearFile).mtimeMs < fs.statSync(hearSource).mtimeMs) {
+    execFileSync("swiftc", ["-O", hearSource, "-o", hearFile], { stdio: ["ignore", "ignore", "inherit"] });
+  }
+  const child = hearing = spawn(hearFile, ["ja-JP"], { stdio: ["pipe", "pipe", "inherit"] });
+  let rest = "";
+  child.stdout.setEncoding("utf8");
+  child.stdout.on("data", (text) => {
+    const lines = (rest + text).split("\n");
+    rest = lines.pop();
+    lines.forEach((line) => g2.feeds.forEach((r) => r.write(`event: heard\ndata: ${line}\n\n`)));
+  });
+  child.stdin.on("error", () => {});
+  child.on("exit", () => { if (hearing === child) hearing = null; });
+}
+function hearStop() {
+  if (hearing) hearing.stdin.end();
+  hearing = null;
+}
+process.on("exit", () => { if (hearing) hearing.kill(); });
+
 function serveG2(req, res, p, local) {
   if (p === "/g2/") return sendFile(res, appDir, "g2.html");
   if (p === "/g2/sdk.js") {
@@ -118,6 +148,7 @@ function serveG2(req, res, p, local) {
   if (p === "/g2/audio" && req.method === "POST") {
     // メガネのマイクの音（16kHz、16ビット、モノラルのPCM）を発表者の画面へ渡す
     return body(req, (pcm) => {
+      if (hearing) hearing.stdin.write(pcm);
       const data = `data: ${pcm.toString("base64")}\n\n`;
       g2.feeds.forEach((r) => r.write(data));
       send(res, 204, "text/plain", "");
@@ -168,6 +199,16 @@ http.createServer((req, res) => {
     }
     // このPCの外からは、Even G2との連携のほかを受け付けない
     if (!local) return send(res, 403, "text/plain", "forbidden");
+    if (p.startsWith("/hear/") && req.method === "POST") {
+      if (req.headers.origin !== `http://${req.headers.host}`) return send(res, 403, "text/plain", "forbidden");
+      // /hear/onと/hear/offで認識を始めて止める。/hear/audioはこのPCのマイクの音（16kHz、16ビット、モノラルのPCM）
+      return body(req, (pcm) => {
+        if (p === "/hear/on") hearStart();
+        else if (p === "/hear/off") hearStop();
+        else if (p === "/hear/audio" && hearing) hearing.stdin.write(pcm);
+        send(res, 204, "text/plain", "");
+      });
+    }
     if (p === "/config" && req.method === "POST") {
       // ほかのサイトのページからの書き込みを受け付けない
       if (req.headers.origin !== `http://${req.headers.host}`) return send(res, 403, "text/plain", "forbidden");

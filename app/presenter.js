@@ -60,7 +60,7 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
 
   // ---- 設定 ----
   // 題名、持ち時間、スライドのフォルダ、台本のファイルをdeck.jsonに保存する
-  var form = $("settings-form"), FIELDS = ["title", "minutes", "slides", "notes", "advance", "voice"];
+  var form = $("settings-form"), FIELDS = ["title", "minutes", "slides", "notes", "advance", "voice", "engine"];
   $("gear").addEventListener("click", function () {
     FIELDS.forEach(function (k) { form.elements[k].value = config[k]; });
     $("settings-error").textContent = "";
@@ -300,7 +300,7 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
   }
   $("edit").addEventListener("click", function () {
     // 編集の間に話した内容で台本が動かないように、聞き取りを止める
-    if (!editing && recognition) setListening(false);
+    if (!editing) setListening(false);
     setEditing(!editing);
   });
   var size = load("notesSize", 22);
@@ -322,11 +322,38 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
     if (on === listening) return;
     listening = on;
     $("mic").setAttribute("aria-pressed", String(on));
-    if (on) { if (useG2) g2Open(); hear(); } else { recognition.stop(); g2Close(); }
+    if (useMac) {
+      // 音声認識がmacOSのときは、サーバーが音を認識へ流す。このPCのマイクを使うときだけ、音をここからサーバーへ送る
+      fetch("/hear/" + (on ? "on" : "off"), { method: "POST" });
+      if (!useG2) { if (on) micOpen(); else micClose(); }
+    } else if (on) { if (useG2) g2Open(); hear(); } else { recognition.stop(); g2Close(); }
     paint();
     tellGlasses();
   }
   function hear() { if (g2) recognition.start(g2.track); else recognition.start(); }
+  // このPCのマイクの音を16kHz、16ビット、モノラルのPCMにして、順にサーバーへ送る
+  var mic = null;
+  function micOpen() {
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      if (!listening) return stream.getTracks().forEach(function (t) { t.stop(); });
+      var ctx = new AudioContext({ sampleRate: 16000 }), node = ctx.createScriptProcessor(2048, 1, 1), queue = Promise.resolve();
+      node.onaudioprocess = function (e) {
+        var data = e.inputBuffer.getChannelData(0), pcm = new Int16Array(data.length);
+        for (var i = 0; i < data.length; i++) pcm[i] = Math.max(-1, Math.min(1, data[i])) * 32767;
+        if (check) check.bytes += pcm.byteLength;
+        queue = queue.then(function () { return fetch("/hear/audio", { method: "POST", body: pcm }); }).catch(function () {});
+      };
+      ctx.createMediaStreamSource(stream).connect(node);
+      node.connect(ctx.destination);
+      mic = { ctx: ctx, stream: stream };
+    }, function () { setListening(false); });
+  }
+  function micClose() {
+    if (!mic) return;
+    mic.stream.getTracks().forEach(function (t) { t.stop(); });
+    mic.ctx.close();
+    mic = null;
+  }
 
   // ---- Even G2との連携 ----
   // 聞き取りに使うマイクがEven G2のときは、今のブロックから先の台本をメガネに出す。
@@ -336,7 +363,7 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
   var G2_PEEK = "□ "; // メガネのスクロールで見ているブロックの頭に付ける印
   // peekはメガネのスクロールで見ているブロックが今のブロックからいくつ離れているか。台本の位置とスライドは動かさない
   var peek = 0, peekFrom = 0;
-  var useG2 = config.voice === "g2", g2 = null, told = "";
+  var useG2 = config.voice === "g2", useMac = config.engine === "mac", g2 = null, told = "";
   $("mic").querySelector(".dot").hidden = !useG2;
   // pingは接続の確認のときだけ渡す。メガネの画面が同じ値を返してくる
   function tellGlasses(ping) {
@@ -354,8 +381,15 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
     fetch("/g2/state", { method: "POST", body: state });
   }
   // メガネの画面とつながっているかを、マイクのボタンの点で示す
-  if (useG2) {
-    var feed = new EventSource("/g2/feed"), playAt = 0;
+  // サーバーからの知らせを受ける。メガネの接続と音とスクロール、macOSの音声認識の結果が届く
+  if (useG2 || useMac) {
+    var feed = new EventSource("/g2/feed"), playAt = 0, said = "";
+    // macOSの音声認識は、話している途中の文を伸ばしながら届け、区切りで確定する。確定した文の後ろに途中の文をつなげて照合する
+    feed.addEventListener("heard", function (e) {
+      var r = JSON.parse(e.data);
+      heard((said + r.text).slice(-200));
+      if (r.final) said = r.text;
+    });
     feed.addEventListener("glasses", function (e) { $("mic").classList.toggle("on", +e.data > 0); });
     // メガネのスクロールで、メガネに出すブロックだけを前後に動かす。タップ（0）で今のブロックへ戻す
     feed.addEventListener("move", function (e) {
@@ -372,9 +406,9 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
       check.ms = Math.round(performance.now() - check.sent);
     });
     feed.onmessage = function (e) {
+      if (check) check.bytes += e.data.length;
       if (!g2) return;
       var bytes = Uint8Array.from(atob(e.data), function (c) { return c.charCodeAt(0); });
-      if (check) check.bytes += bytes.length;
       var pcm = new Int16Array(bytes.buffer, 0, bytes.length >> 1);
       if (!pcm.length) return;
       var buffer = g2.ctx.createBuffer(1, pcm.length, 16000), data = buffer.getChannelData(0);
@@ -403,23 +437,28 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
     if (d > 0) goto(count ? Math.min(count - 1, cur + d) : cur + d, true, true);
     setBlock(b);
   }
-  if (!Recognition) $("mic").disabled = true;
+  // 聞き取った文で台本を進める
+  function heard(text) {
+    // 止めた後に遅れて届いた結果では進めない
+    if (!listening) return;
+    // 接続の確認の間は、聞き取れた文を残すだけで台本を動かさない
+    if (check) { check.text = text; return; }
+    if (!blocks.length) return;
+    var at = follower.hear(text);
+    if (at > block) follow(at); else paint();
+  }
+  if (useMac) $("mic").addEventListener("click", function () { setListening(!listening); });
+  else if (!Recognition) $("mic").disabled = true;
   else {
     recognition = new Recognition();
     recognition.lang = "ja-JP";
     recognition.continuous = true;
     recognition.interimResults = true;
     recognition.onresult = function (e) {
-      // 止めた後に遅れて届いた結果では進めない
-      if (!listening) return;
       // 直近の聞き取りだけを使う。確定した文と途中の文をつなげる
       var text = "";
       for (var i = Math.max(0, e.results.length - 2); i < e.results.length; i++) text += e.results[i][0].transcript;
-      // 接続の確認の間は、聞き取れた文を残すだけで台本を動かさない
-      if (check) { check.text = text; return; }
-      if (!blocks.length) return;
-      var at = follower.hear(text);
-      if (at > block) follow(at); else paint();
+      heard(text);
     };
     // 無音が続くと認識が終わるので、オンの間は始め直す
     recognition.onend = function () { if (listening) hear(); };
@@ -449,11 +488,12 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
     check = { ping: String(Date.now()), sent: performance.now(), pong: null, ms: 0, bytes: 0, text: "", error: "" };
     showCheck([["確認しています", "何か話してください"]]);
     tellGlasses(check.ping);
-    if (recognition && !was) setListening(true);
+    var can = useMac || !!recognition;
+    if (can && !was) setListening(true);
     setTimeout(function () {
       var c = check, rows = [];
       check = null;
-      if (recognition && !was) setListening(false);
+      if (can && !was) setListening(false);
       if (useG2) {
         rows.push(["メガネの画面", c.pong ? "つながっています（往復" + c.ms + "ミリ秒）" : "応答がありません", !!c.pong]);
         rows.push(["メガネ", c.pong && c.pong.glasses ? "つながっています" : "つながっていません", !!(c.pong && c.pong.glasses)]);

@@ -6,3 +6,4 @@ node_modules/
 .g2key
 g2pack/
 *.ehpk
+tools/hear
