@@ -99,8 +99,8 @@ input[type="number"] {
 .notes-bar { display: flex; align-items: center; gap: 12px; min-height: 36px; }
 .notes-bar .num { flex: none; font-size: 14px; }
 /* 聞き取った文の末尾を見せる。長いときは初めの側を切る */
-.heard { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; direction: rtl; text-align: left; color: var(--muted); font-size: 12px; }
-.tools { display: flex; gap: 6px; margin-left: auto; flex: none; }
+.heard { display: flex; justify-content: flex-end; flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; color: var(--muted); font-size: 12px; }
+.tools { display: flex; gap: 6px; flex: none; }
 
 .notes {
   flex: 1; min-height: 0; overflow-y: auto; padding: 8px;
