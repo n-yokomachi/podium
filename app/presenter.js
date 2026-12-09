@@ -64,6 +64,7 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
   $("gear").addEventListener("click", function () {
     FIELDS.forEach(function (k) { form.elements[k].value = config[k]; });
     $("settings-error").textContent = "";
+    $("check").textContent = "";
     $("settings").showModal();
   });
   $("settings-cancel").addEventListener("click", function () { $("settings").close(); });
@@ -337,7 +338,8 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
   var peek = 0, peekFrom = 0;
   var useG2 = config.voice === "g2", g2 = null, told = "";
   $("mic").querySelector(".dot").hidden = !useG2;
-  function tellGlasses() {
+  // pingは接続の確認のときだけ渡す。メガネの画面が同じ値を返してくる
+  function tellGlasses(ping) {
     if (!useG2) return;
     // 台本が別のブロックへ移ったら、見ている位置を今のブロックへ戻す
     if (block !== peekFrom) peek = 0;
@@ -346,7 +348,7 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
     var text = blocks.length ? line(at) : "";
     if (at > 0) text = line(at - 1) + "\n\n" + text;
     for (var i = at + 1; i < blocks.length && (i === at + 1 || text.length + blocks[i].text.length <= G2_CHARS); i++) text += "\n\n" + line(i);
-    var state = JSON.stringify({ text: text, mic: listening });
+    var state = JSON.stringify(ping ? { text: text, mic: listening, ping: ping } : { text: text, mic: listening });
     if (state === told) return;
     told = state;
     fetch("/g2/state", { method: "POST", body: state });
@@ -363,9 +365,16 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
       tellGlasses();
     });
     // 届いた音（16kHz、16ビット、モノラルのPCM）を、途切れないように続けて並べて認識へ流す。スピーカーには出さない
+    feed.addEventListener("pong", function (e) {
+      var pong = JSON.parse(e.data);
+      if (!check || pong.ping !== check.ping) return;
+      check.pong = pong;
+      check.ms = Math.round(performance.now() - check.sent);
+    });
     feed.onmessage = function (e) {
       if (!g2) return;
       var bytes = Uint8Array.from(atob(e.data), function (c) { return c.charCodeAt(0); });
+      if (check) check.bytes += bytes.length;
       var pcm = new Int16Array(bytes.buffer, 0, bytes.length >> 1);
       if (!pcm.length) return;
       var buffer = g2.ctx.createBuffer(1, pcm.length, 16000), data = buffer.getChannelData(0);
@@ -406,6 +415,8 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
       // 直近の聞き取りだけを使う。確定した文と途中の文をつなげる
       var text = "";
       for (var i = Math.max(0, e.results.length - 2); i < e.results.length; i++) text += e.results[i][0].transcript;
+      // 接続の確認の間は、聞き取れた文を残すだけで台本を動かさない
+      if (check) { check.text = text; return; }
       if (!blocks.length) return;
       var at = follower.hear(text);
       if (at > block) follow(at); else paint();
@@ -413,10 +424,45 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
     // 無音が続くと認識が終わるので、オンの間は始め直す
     recognition.onend = function () { if (listening) hear(); };
     recognition.onerror = function (e) {
+      if (check) check.error = e.error;
       if (e.error === "not-allowed" || e.error === "service-not-allowed" || e.error === "audio-capture") setListening(false);
     };
     $("mic").addEventListener("click", function () { setListening(!listening); });
   }
+
+  // ---- 接続の確認 ----
+  // 設定の「接続を確認する」で、6秒だけ聞き取りをオンにして、メガネとの往復、メガネのマイクの音、音声認識を確認する
+  var CHECK_MS = 6000, check = null;
+  function showCheck(rows) {
+    $("check").textContent = "";
+    rows.forEach(function (row) {
+      var dt = document.createElement("dt"), dd = document.createElement("dd");
+      dt.textContent = row[0];
+      dd.textContent = row[1];
+      if (row.length > 2) dd.className = row[2] ? "ok" : "ng";
+      $("check").append(dt, dd);
+    });
+  }
+  $("check-run").addEventListener("click", function () {
+    if (check) return;
+    var was = listening;
+    check = { ping: String(Date.now()), sent: performance.now(), pong: null, ms: 0, bytes: 0, text: "", error: "" };
+    showCheck([["確認しています", "何か話してください"]]);
+    tellGlasses(check.ping);
+    if (recognition && !was) setListening(true);
+    setTimeout(function () {
+      var c = check, rows = [];
+      check = null;
+      if (recognition && !was) setListening(false);
+      if (useG2) {
+        rows.push(["メガネの画面", c.pong ? "つながっています（往復" + c.ms + "ミリ秒）" : "応答がありません", !!c.pong]);
+        rows.push(["メガネ", c.pong && c.pong.glasses ? "つながっています" : "つながっていません", !!(c.pong && c.pong.glasses)]);
+        rows.push(["メガネのマイク", c.bytes ? "音が届いています" : "音が届いていません", c.bytes > 0]);
+      }
+      rows.push(["音声認識", c.text ? "聞き取れました「" + c.text + "」" : c.error ? "エラーになりました（" + c.error + "）" : "聞き取れませんでした", !!c.text]);
+      showCheck(rows);
+    }, CHECK_MS);
+  });
 
   // ---- 操作 ----
   $("prev").addEventListener("click", function () { goto(cur - 1, true); });

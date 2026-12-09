@@ -106,6 +106,13 @@ dialog legend { margin-bottom: 8px; padding: 0; color: var(--muted); font-size: 
 dialog fieldset label { flex-direction: row; align-items: center; gap: 6px; color: var(--text); font-size: 14px; }
 dialog input[type="radio"] { margin: 0; padding: 0; accent-color: var(--accent); }
 dialog input:focus { outline: none; border-color: var(--accent); }
+.check { display: flex; align-items: flex-start; gap: 16px; }
+.check button.icon { flex: none; padding: 0 12px; }
+.check dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: 13px; }
+.check dt { color: var(--muted); }
+.check dd { margin: 0; }
+.check dd.ok { color: var(--accent); }
+.check dd.ng { color: var(--over); }
 .error { margin: 0; min-height: 1.4em; color: var(--over); font-size: 13px; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; }
 .actions button.icon { padding: 0 16px; }

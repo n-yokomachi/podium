@@ -131,6 +131,15 @@ function serveG2(req, res, p, local) {
       send(res, 204, "text/plain", "");
     });
   }
+  if (p === "/g2/pong" && req.method === "POST") {
+    // 接続の確認への、メガネの画面からの応答を発表者の画面へ渡す
+    return body(req, (json) => {
+      let data;
+      try { data = JSON.stringify(JSON.parse(json.toString("utf8"))); } catch (e) { return send(res, 400, "text/plain", ""); }
+      g2.feeds.forEach((r) => r.write(`event: pong\ndata: ${data}\n\n`));
+      send(res, 204, "text/plain", "");
+    });
+  }
   // ここから下は発表者の画面だけが使う
   if (!local) return send(res, 403, "text/plain", "forbidden");
   if (p === "/g2/feed") return stream(req, res, g2.feeds, "");

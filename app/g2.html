@@ -114,6 +114,8 @@ source.onmessage = (e) => {
   $("text").textContent = want = state.text;
   draw();
   setMic(state.mic);
+  // 発表者の画面の「接続を確認する」に応える
+  if (state.ping) fetch(at.base + "/pong" + at.key, { method: "POST", body: JSON.stringify({ ping: state.ping, glasses: !!bridge }) }).catch(() => {});
 };
 </script>
 </body>
