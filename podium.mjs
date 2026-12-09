@@ -123,6 +123,14 @@ function serveG2(req, res, p, local) {
       send(res, 204, "text/plain", "");
     });
   }
+  if (p === "/g2/move" && req.method === "POST") {
+    // メガネのスクロールを発表者の画面へ渡す。-1は前のブロック、1は次のブロック
+    return body(req, (text) => {
+      const step = text.toString("utf8") === "-1" ? -1 : 1;
+      g2.feeds.forEach((r) => r.write(`event: move\ndata: ${step}\n\n`));
+      send(res, 204, "text/plain", "");
+    });
+  }
   // ここから下は発表者の画面だけが使う
   if (!local) return send(res, 403, "text/plain", "forbidden");
   if (p === "/g2/feed") return stream(req, res, g2.feeds, "");

@@ -346,6 +346,8 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
   if (useG2) {
     var feed = new EventSource("/g2/feed"), playAt = 0;
     feed.addEventListener("glasses", function (e) { $("mic").classList.toggle("on", +e.data > 0); });
+    // メガネのスクロールで台本のブロックを動かす
+    feed.addEventListener("move", function (e) { setBlock(block + +e.data, true); });
     // 届いた音（16kHz、16ビット、モノラルのPCM）を、途切れないように続けて並べて認識へ流す。スピーカーには出さない
     feed.onmessage = function (e) {
       if (!g2) return;

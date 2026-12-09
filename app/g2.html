@@ -93,9 +93,14 @@ if (bridge) {
       if (size < SEND * 100) { chunks.push(pcm); size += pcm.length; }
       return flush();
     }
-    // ダブルタップで、終了を確認する画面をメガネに出す
     const e = event.sysEvent || event.textEvent;
-    if (e && e.eventType === sdk.OsEventTypeList.DOUBLE_CLICK_EVENT) bridge.shutDownPageContainer(1);
+    if (!e) return;
+    const type = sdk.OsEventTypeList.fromJson(e.eventType);
+    // ダブルタップで、終了を確認する画面をメガネに出す
+    if (type === sdk.OsEventTypeList.DOUBLE_CLICK_EVENT) bridge.shutDownPageContainer(1);
+    // 上へのスクロールで前のブロックへ戻り、下へのスクロールで次のブロックへ進む
+    const step = type === sdk.OsEventTypeList.SCROLL_TOP_EVENT ? -1 : type === sdk.OsEventTypeList.SCROLL_BOTTOM_EVENT ? 1 : 0;
+    if (step) fetch(at.base + "/move" + at.key, { method: "POST", body: String(step) }).catch(() => {});
   });
 }
 
