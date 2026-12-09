@@ -330,12 +330,14 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
   // ---- Even G2との連携 ----
   // 聞き取りに使うマイクがEven G2のときは、今のブロックから先の台本をメガネに出す。
   // 聞き取りの間は、メガネのマイクの音をサーバーから受け取って、このPCのマイクの代わりに認識へ渡す
-  var G2_CHARS = 120; // メガネに出す文字数の目安。今のブロックと次のブロックは、これより長くても全部を出す
+  var G2_CHARS = 120; // メガネに出す文字数の目安。直前のブロックと今のブロックと次のブロックは、これより長くても全部を出す
+  var G2_MARK = "■ "; // 今のブロックの頭に付ける印。メガネの文字は色や太さを変えられない
   var useG2 = config.voice === "g2", g2 = null, told = "";
   $("mic").querySelector(".dot").hidden = !useG2;
   function tellGlasses() {
     if (!useG2) return;
-    var text = blocks.length ? blocks[block].text : "";
+    var text = blocks.length ? G2_MARK + blocks[block].text : "";
+    if (block > 0) text = blocks[block - 1].text + "\n\n" + text;
     for (var i = block + 1; i < blocks.length && (i === block + 1 || text.length + blocks[i].text.length <= G2_CHARS); i++) text += "\n\n" + blocks[i].text;
     var state = JSON.stringify({ text: text, mic: listening });
     if (state === told) return;
