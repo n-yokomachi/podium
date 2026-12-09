@@ -173,6 +173,18 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
     }
     // 手で動かしたブロックに、話した内容の照合の位置を合わせる
     if (follower.block() !== block) follower.seek(block);
+    paint();
+  }
+  // 聞き取りがオンの間、話し終えた所までの文字の色を変える。色を付けるのは読んでいるブロックとその直前だけにする
+  function paint() {
+    var p = listening && blocks.length ? follower.progress() : { block: -2, chars: 0 };
+    Array.prototype.forEach.call($("notes").children, function (el, i) {
+      var n = i === p.block ? p.chars : i === p.block - 1 ? blocks[i].text.length : 0;
+      if (+el.dataset.said === n) return;
+      el.dataset.said = n;
+      el.firstChild.textContent = blocks[i].text.slice(0, n);
+      el.lastChild.textContent = blocks[i].text.slice(n);
+    });
   }
   // ブロックbを今の位置にする。syncのときは、そのブロックの節に対応するスライドへ移る。
   // スライドが節より少なくて移れない分だけがずれとして残る
@@ -204,7 +216,11 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
         var el = document.createElement("div");
         el.className = first[b.section] === i ? "note head" : "note";
         el.dataset.slide = b.section + 1;
-        el.textContent = b.text;
+        el.dataset.said = 0;
+        var said = document.createElement("span");
+        said.className = "said";
+        el.appendChild(said);
+        el.appendChild(document.createTextNode(b.text));
         // ブロックのクリックで、そのブロックを今の位置にする
         el.addEventListener("click", function () { setBlock(i, true); });
         box.appendChild(el);
@@ -235,8 +251,8 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
     var want = auto.notes || auto.slides;
     if (want === listening) return;
     listening = want;
-    if (!want) $("heard").textContent = "";
     if (want) recognition.start(); else recognition.stop();
+    paint();
   }
   // 聞き取りでブロックbへ進む。節が変わり、スライドの切り替えがオンなら、変わった節の数だけスライドも進める
   function follow(b) {
@@ -256,10 +272,9 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
       // 直近の聞き取りだけを使う。確定した文と途中の文をつなげる
       var text = "";
       for (var i = Math.max(0, e.results.length - 2); i < e.results.length; i++) text += e.results[i][0].transcript;
-      $("heard").textContent = text;
       if (!blocks.length) return;
       var at = follower.hear(text);
-      if (at > block) follow(at);
+      if (at > block) follow(at); else paint();
     };
     // 無音が続くと認識が終わるので、オンの間は始め直す
     recognition.onend = function () { if (listening) recognition.start(); };

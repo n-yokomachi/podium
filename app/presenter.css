@@ -111,9 +111,9 @@ button.icon.primary { background: var(--accent); border-color: var(--accent); co
 
 .notes-bar { display: flex; align-items: center; gap: 12px; min-height: 36px; }
 .notes-bar .num { flex: none; font-size: 14px; }
-/* 聞き取った文の末尾を見せる。長いときは初めの側を切る */
-.heard { display: flex; justify-content: flex-end; flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; color: var(--muted); font-size: 12px; }
-.tools { display: flex; gap: 6px; flex: none; }
+.tools { display: flex; gap: 6px; flex: none; margin-left: auto; }
+/* 聞き取りがオンの間、話し終えた所までの文字の色を変える */
+.note .said { color: var(--accent); }
 header .tools { gap: 8px; }
 
 .notes {

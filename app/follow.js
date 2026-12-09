@@ -6,9 +6,10 @@
   var NEAR = 400;     // 今の位置からこの文字数までを近くとして扱う
   var ENOUGH = 0.55;  // 一致とみなす2文字の並びの割合
   var FAR_COST = 0.1; // 近くより先での一致から割合を差し引く。同じ言い回しで遠くへ飛ばないようにする
+  var SLACK = 2;      // 聞き取りの抜けを許すために、照合の窓を末尾の文字数より広げる文字数
   var MAX_SKIP = 4;   // 一度に進めるブロックの数の上限
-  // ブロックの残りがこの文字数になったら、言い終わりそうとみなす。ブロックの長さの35%を6〜16文字の範囲に収める
-  function leadOf(len) { return Math.max(0, Math.min(len - 1, Math.max(6, Math.min(16, Math.round(len * 0.35))))); }
+  // ブロックの残りがこの文字数になったら、言い終わりそうとみなす。ブロックの長さの25%を5〜12文字の範囲に収める
+  function leadOf(len) { return Math.max(0, Math.min(len - 1, Math.max(5, Math.min(12, Math.round(len * 0.25))))); }
 
   function normalize(text) {
     return text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
@@ -41,7 +42,22 @@
       while (b < blocks.length - 1 && pos >= ends[b] - leads[b]) b++;
       return b;
     }
+    // ブロックの元の文で、照合用の文字でn文字目までに当たる長さを返す。記号と空白は照合用の文字に数えない
+    function rawLength(text, n) {
+      var count = 0, at = 0;
+      for (var ch of text) {
+        if (count >= n) break;
+        count += normalize(ch).length;
+        at += ch.length;
+      }
+      return at;
+    }
     return {
+      // 話し終えた位置。読んでいるブロックの番号と、そのブロックの元の文での文字数を返す
+      progress: function () {
+        var b = reading(pos);
+        return { block: b, chars: rawLength(blocks[b], pos - starts[b]) };
+      },
       // 手でブロックを動かしたときに、照合の位置をそのブロックの初めに合わせる
       seek: function (block) { pos = starts[block] || 0; },
       block: shown,
@@ -53,11 +69,13 @@
         // 途中を聞き逃しても追いつけるように、MAX_SKIP先のブロックの終わりまで探す
         var limit = from + MAX_SKIP + 1 < starts.length ? starts[from + MAX_SKIP + 1] : all.length;
         var best = 0, bestAt = -1;
-        for (var i = Math.max(0, pos - TAIL); i + tail.length <= limit; i++) {
-          var win = all.slice(i, i + tail.length + 4), hit = 0;
+        // 探し始める所は、すでに話し終えた所に当たっても位置が進まない所にする
+        for (var i = Math.max(0, pos - TAIL - SLACK); i + tail.length <= limit; i++) {
+          var win = all.slice(i, i + tail.length + SLACK), hit = 0;
           for (var k = 0; k < want.length; k++) if (win.indexOf(want[k]) >= 0) hit++;
           var score = hit / want.length - (i > pos + NEAR ? FAR_COST : 0);
-          if (score > best) { best = score; bestAt = i + tail.length; }
+          // 一致する窓のうち最も手前のものが選ばれるので、余裕の分を進めた所が話し終えた位置になる
+          if (score > best) { best = score; bestAt = Math.min(limit, i + tail.length + SLACK); }
         }
         if (best >= ENOUGH && bestAt > pos) pos = bestAt;
         return shown();
