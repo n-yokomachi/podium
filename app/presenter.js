@@ -66,8 +66,9 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
 
   // ---- スライドの位置 ----
   var cur = 0, count = null, lastPong = 0;
-  // 台本の節は既定でスライドと同じ番号になる。shiftは台本だけを動かした分のずれ
-  var notes = [], shift = 0, follower = null;
+  // 台本の節は既定でスライドと同じ番号になる。shiftは台本だけを動かした分のずれ。
+  // blocksは節をさらに分けた単位で、blockが今のブロック、first[節]がその節の最初のブロックである
+  var blocks = [], first = [], block = 0, shift = 0, follower = null;
 
   function sendGo(animate) { channel.postMessage({ type: "go", n: cur, count: count, animate: animate }); }
   function goto(n, animate) {
@@ -118,36 +119,67 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
   });
 
   // ---- 台本 ----
-  function section() { return Math.max(0, Math.min(notes.length - 1, cur + shift)); }
-  function renderNotes() {
-    if (!notes.length) return;
-    var at = section();
-    $("section").textContent = at + 1 + " / " + notes.length;
-    var box = $("notes");
-    Array.prototype.forEach.call(box.children, function (el, i) { el.classList.toggle("cur", i === at); });
-    var el = box.children[at];
-    box.scrollTo({ top: el.offsetTop - box.offsetTop - 8, behavior: "smooth" });
-    // 手で動かした節に、話した内容の照合の位置を合わせる
-    if (follower.section() !== at) follower.seek(at);
+  // 節（---で分けた単位）はスライドに対応する。節を段落と文で分けたブロックを、読む位置の単位にする
+  function split(text) {
+    var out = [];
+    text.split(/\n\s*\n/).forEach(function (para) {
+      para = para.trim();
+      if (!para) return;
+      if (para.length <= 70) { out.push(para); return; }
+      // 長い段落は文で分ける。短い文は前の文につなげる
+      var start = out.length;
+      (para.match(/[^。！？]+[。！？]*\s*/g) || [para]).forEach(function (sentence) {
+        sentence = sentence.trim();
+        if (!sentence) return;
+        if (out.length > start && sentence.length < 12) out[out.length - 1] += sentence; else out.push(sentence);
+      });
+    });
+    return out.length ? out : [""];
   }
-  function setSection(at) {
-    shift = Math.max(0, Math.min(notes.length - 1, at)) - cur;
+  function wantSection() { return Math.max(0, Math.min(first.length - 1, cur + shift)); }
+  function renderNotes() {
+    if (!blocks.length) return;
+    var s = wantSection();
+    if (blocks[block].section !== s) block = first[s];
+    $("section").textContent = s + 1 + " / " + first.length;
+    var box = $("notes"), els = box.children;
+    Array.prototype.forEach.call(els, function (el, i) {
+      el.classList.toggle("cur", i === block);
+      el.classList.toggle("prev", i === block - 1);
+    });
+    // 直前のブロックは話し終わる途中なので、画面に残す。直前のブロックが長いときは今のブロックが隠れない所まで送る
+    var top = function (i) { return els[i].offsetTop - box.offsetTop; };
+    var to = block ? Math.max(top(block - 1), top(block) - box.clientHeight * 0.45) : 0;
+    box.scrollTo({ top: to - 8, behavior: "smooth" });
+    // 手で動かしたブロックに、話した内容の照合の位置を合わせる
+    if (follower.block() !== block) follower.seek(block);
+  }
+  function setBlock(b) {
+    if (!blocks.length) return;
+    block = Math.max(0, Math.min(blocks.length - 1, b));
+    shift = blocks[block].section - cur;
     renderNotes();
   }
   function loadNotes() {
     fetch("/notes").then(function (r) { return r.ok ? r.text() : ""; }).then(function (text) {
-      notes = text.split(/^---[ \t]*$/m).map(function (s) { return s.trim(); });
-      if (notes.length === 1 && !notes[0]) notes = [];
-      follower = createFollower(notes);
+      var sections = text.split(/^---[ \t]*$/m).map(function (s) { return s.trim(); });
+      if (sections.length === 1 && !sections[0]) sections = [];
+      blocks = []; first = []; block = 0;
+      sections.forEach(function (s, i) {
+        first.push(blocks.length);
+        split(s).forEach(function (t) { blocks.push({ text: t, section: i }); });
+      });
+      follower = createFollower(blocks.map(function (b) { return b.text; }));
       var box = $("notes");
       box.textContent = "";
       $("section").textContent = "";
-      notes.forEach(function (s, i) {
+      blocks.forEach(function (b, i) {
         var el = document.createElement("div");
-        el.className = "note";
-        el.textContent = s;
-        // 節のクリックで、その節を今のスライドの台本にする
-        el.addEventListener("click", function () { setSection(i); });
+        el.className = first[b.section] === i ? "note head" : "note";
+        el.dataset.slide = b.section + 1;
+        el.textContent = b.text;
+        // ブロックのクリックで、そのブロックを今の位置にする
+        el.addEventListener("click", function () { setBlock(i); });
         box.appendChild(el);
       });
       renderNotes();
@@ -179,14 +211,11 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
     if (!want) $("heard").textContent = "";
     if (want) recognition.start(); else recognition.stop();
   }
-  // 聞き取りで台本がd節進んだ。スライドの切り替えがオンならスライドを進め、最後のスライドで進めない分は台本だけを進める
-  function advance(d) {
-    if (auto.slides) {
-      var target = count ? Math.min(count - 1, cur + d) : cur + d;
-      d -= target - cur;
-      goto(target, true);
-    }
-    if (d > 0) setSection(section() + d);
+  // 聞き取りでブロックbへ進む。節が変わり、スライドの切り替えがオンなら、変わった節の数だけスライドも進める
+  function follow(b) {
+    var d = blocks[b].section - blocks[block].section;
+    if (auto.slides && d > 0) goto(count ? Math.min(count - 1, cur + d) : cur + d, true);
+    setBlock(b);
   }
   if (!Recognition) $("mic").disabled = $("mic-slides").disabled = true;
   else {
@@ -201,9 +230,9 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
       var text = "";
       for (var i = Math.max(0, e.results.length - 2); i < e.results.length; i++) text += e.results[i][0].transcript;
       $("heard").textContent = text;
-      if (!notes.length) return;
+      if (!blocks.length) return;
       var at = follower.hear(text);
-      if (at > section()) advance(at - section());
+      if (at > block) follow(at);
     };
     // 無音が続くと認識が終わるので、オンの間は始め直す
     recognition.onend = function () { if (listening) recognition.start(); };
@@ -233,8 +262,8 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
       case "ArrowLeft": case "PageUp": case "Backspace": goto(cur - 1, true); break;
       case "Home": goto(0, false); break;
       case "End": if (count) goto(count - 1, false); break;
-      case "ArrowDown": setSection(section() + 1); break;
-      case "ArrowUp": setSection(section() - 1); break;
+      case "ArrowDown": setBlock(block + 1); break;
+      case "ArrowUp": setBlock(block - 1); break;
       case "t": case "T": timer.toggle(); break;
       default: return;
     }

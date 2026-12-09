@@ -107,8 +107,17 @@ input[type="number"] {
   border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel);
   font-size: var(--notes-size); line-height: 1.7;
 }
-.note { padding: 10px 14px; border-radius: var(--radius); white-space: pre-wrap; color: var(--muted); opacity: .5; cursor: pointer; }
-.note + .note { margin-top: 6px; }
+.note { position: relative; padding: 8px 14px; border-radius: var(--radius); white-space: pre-wrap; color: var(--muted); opacity: .5; cursor: pointer; }
+.note + .note { margin-top: 4px; }
+/* 節の初め（スライドの切れ目）を線で示す */
+.note.head:not(:first-child) { margin-top: 26px; }
+.note.head:not(:first-child)::before { content: ""; position: absolute; left: 0; right: 0; top: -14px; border-top: 1px solid var(--line); }
+.note.head:not(:first-child)::after {
+  content: attr(data-slide); position: absolute; right: 8px; top: -24px; padding: 0 8px;
+  background: var(--panel); color: var(--muted); font: 12px/20px "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+/* 直前のブロックはまだ話している途中なので、読める濃さで残す */
+.note.prev { color: var(--text); opacity: .85; }
 .note.cur { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--text); opacity: 1; }
 /* 最後の節も上端まで送れるようにする */
 .notes::after { content: ""; display: block; height: 60%; }
