@@ -164,16 +164,31 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
   $("larger").addEventListener("click", function () { setSize(size + 2); });
   $("reload").addEventListener("click", loadNotes);
 
-  // ---- 話した内容に合わせて台本を進める（試験的な機能） ----
+  // ---- 話した内容に合わせて台本とスライドを進める（試験的な機能） ----
+  // 台本の切り替えは台本の節だけを進める。スライドの切り替えはスライドを進め、台本もそれに付いて進む。
+  // どちらかがオンの間だけ聞き取る
   var Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  var listening = false, recognition = null;
-  function setListening(on) {
-    listening = on;
-    $("mic").setAttribute("aria-pressed", String(on));
-    if (!on) $("heard").textContent = "";
-    if (on) recognition.start(); else recognition.stop();
+  var auto = { notes: false, slides: false }, listening = false, recognition = null;
+  function setAuto(kind, on) {
+    auto[kind] = on;
+    $("mic").setAttribute("aria-pressed", String(auto.notes));
+    $("mic-slides").setAttribute("aria-pressed", String(auto.slides));
+    var want = auto.notes || auto.slides;
+    if (want === listening) return;
+    listening = want;
+    if (!want) $("heard").textContent = "";
+    if (want) recognition.start(); else recognition.stop();
   }
-  if (!Recognition) $("mic").disabled = true;
+  // 聞き取りで台本がd節進んだ。スライドの切り替えがオンならスライドを進め、最後のスライドで進めない分は台本だけを進める
+  function advance(d) {
+    if (auto.slides) {
+      var target = count ? Math.min(count - 1, cur + d) : cur + d;
+      d -= target - cur;
+      goto(target, true);
+    }
+    if (d > 0) setSection(section() + d);
+  }
+  if (!Recognition) $("mic").disabled = $("mic-slides").disabled = true;
   else {
     recognition = new Recognition();
     recognition.lang = "ja-JP";
@@ -186,14 +201,18 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
       $("heard").textContent = text;
       if (!notes.length) return;
       var at = follower.hear(text);
-      if (at > section()) setSection(at);
+      if (at > section()) advance(at - section());
     };
     // 無音が続くと認識が終わるので、オンの間は始め直す
     recognition.onend = function () { if (listening) recognition.start(); };
     recognition.onerror = function (e) {
-      if (e.error === "not-allowed" || e.error === "service-not-allowed" || e.error === "audio-capture") setListening(false);
+      if (e.error === "not-allowed" || e.error === "service-not-allowed" || e.error === "audio-capture") {
+        setAuto("notes", false);
+        setAuto("slides", false);
+      }
     };
-    $("mic").addEventListener("click", function () { setListening(!listening); });
+    $("mic").addEventListener("click", function () { setAuto("notes", !auto.notes); });
+    $("mic-slides").addEventListener("click", function () { setAuto("slides", !auto.slides); });
   }
 
   // ---- 操作 ----
