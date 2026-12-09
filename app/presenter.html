@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>発表者の画面</title>
+<link rel="stylesheet" href="/app/presenter.css">
+</head>
+<body>
+<header>
+  <h1 id="title"></h1>
+  <div class="audience">
+    <span id="link" class="link">閲覧者の画面は開いていません</span>
+    <button id="open" type="button">閲覧者の画面を開く</button>
+  </div>
+</header>
+
+<main>
+  <section class="left">
+    <div class="label"><span>今のスライド</span><span id="position" class="num"></span></div>
+    <div class="screen"><iframe id="current" src="/deck/?podium=preview" tabindex="-1"></iframe></div>
+
+    <div class="timer" id="timer">
+      <div class="clockface">
+        <div class="caption">経過</div>
+        <div id="elapsed" class="big num">00:00</div>
+      </div>
+      <div class="clockface" id="remain-box">
+        <div class="caption">残り</div>
+        <div id="remain" class="big num">--:--</div>
+      </div>
+      <div class="side">
+        <div class="row">
+          <span class="caption">持ち時間</span>
+          <input id="minutes" type="number" min="0" max="999" step="1" inputmode="numeric">
+          <span class="caption">分</span>
+        </div>
+        <div class="row">
+          <button id="toggle" type="button">開始</button>
+          <button id="reset" type="button">リセット</button>
+        </div>
+        <div class="caption">今の時刻 <span id="clock" class="num"></span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="right">
+    <div class="label"><span>次のスライド</span></div>
+    <div class="screen small">
+      <iframe id="next" src="/deck/?podium=next" tabindex="-1"></iframe>
+      <div id="last" class="last" hidden>最後のスライドです</div>
+    </div>
+
+    <div class="label">
+      <span>台本 <span id="section" class="num"></span></span>
+      <span class="tools">
+        <button id="smaller" type="button" aria-label="文字を小さくする">A−</button>
+        <button id="larger" type="button" aria-label="文字を大きくする">A＋</button>
+        <button id="reload" type="button">読み込み直す</button>
+      </span>
+    </div>
+    <div id="notes" class="notes"></div>
+  </section>
+</main>
+
+<footer>
+  <span><kbd>→</kbd><kbd>Space</kbd> 進む</span>
+  <span><kbd>←</kbd> 戻る</span>
+  <span><kbd>↑</kbd><kbd>↓</kbd> 台本だけ動かす</span>
+  <span><kbd>T</kbd> タイマーの開始と一時停止</span>
+</footer>
+<script src="/app/presenter.js"></script>
+</body>
+</html>

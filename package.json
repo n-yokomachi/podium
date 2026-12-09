@@ -1,0 +1,6 @@
+{
+  "name": "podium",
+  "private": true,
+  "type": "module",
+  "scripts": { "start": "node podium.mjs" }
+}
