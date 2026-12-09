@@ -174,6 +174,12 @@ function serveG2(req, res, p, local) {
   // ここから下は発表者の画面だけが使う
   if (!local) return send(res, 403, "text/plain", "forbidden");
   if (p === "/g2/feed") return stream(req, res, g2.feeds, "");
+  if (p === "/g2/pretext.js") {
+    // メガネの文字の幅を測るライブラリ。発表者の画面が、メガネの画面に収まる行数を求めるのに使う
+    const file = path.join(path.dirname(sdkFile), "../../pretext/dist/font_measure.js");
+    if (!fs.existsSync(file)) return send(res, 404, "text/plain; charset=utf-8", "npm installを実行してください");
+    return send(res, 200, TYPES[".js"], fs.readFileSync(file));
+  }
   if (p === "/g2/state" && req.method === "POST") {
     if (req.headers.origin !== `http://${req.headers.host}`) return send(res, 403, "text/plain", "forbidden");
     return body(req, (json) => {

@@ -358,7 +358,17 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
   // ---- Even G2との連携 ----
   // 聞き取りに使うマイクがEven G2のときは、今のブロックから先の台本をメガネに出す。
   // 聞き取りの間は、メガネのマイクの音をサーバーから受け取って、このPCのマイクの代わりに認識へ渡す
-  var G2_CHARS = 120; // メガネに出す文字数の目安。直前のブロックと今のブロックと次のブロックは、これより長くても全部を出す
+  // メガネの画面からはみ出すとスクロールのバーが出るので、収まる行数だけを出す。画面は576×288で、1行の高さは27である
+  var G2_LINES = 9, G2_WIDTH = 568;
+  // 行数はメガネのフォントの幅で測る。ライブラリを読み込めないときは、1行を全角26文字として見積もる
+  var lines = function (text) {
+    return text.split("\n").reduce(function (n, row) { return n + Math.max(1, Math.ceil(row.length / 26)); }, 0);
+  };
+  if (config.voice === "g2") import("/g2/pretext.js").then(function (m) {
+    lines = function (text) { return m.measureTextWrap(text, G2_WIDTH).lineCount; };
+    told = "";
+    tellGlasses();
+  }, function () {});
   var G2_MARK = "■ "; // 今のブロックの頭に付ける印。メガネの文字は色や太さを変えられない
   var G2_PEEK = "□ "; // メガネのスクロールで見ているブロックの頭に付ける印
   // peekはメガネのスクロールで見ているブロックが今のブロックからいくつ離れているか。台本の位置とスライドは動かさない
@@ -373,8 +383,19 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
     var at = block + peek;
     function line(i) { return (i === block ? G2_MARK : i === at ? G2_PEEK : "") + blocks[i].text; }
     var text = blocks.length ? line(at) : "";
-    if (at > 0) text = line(at - 1) + "\n\n" + text;
-    for (var i = at + 1; i < blocks.length && (i === at + 1 || text.length + blocks[i].text.length <= G2_CHARS); i++) text += "\n\n" + line(i);
+    // 直前のブロックは、次のブロックの分の2行を残して出す。収まらないときは終わりの側だけを出す
+    if (at > 0) {
+      var prev = line(at - 1), cut = 0;
+      while (cut < prev.length && lines((cut ? "…" : "") + prev.slice(cut) + "\n\n" + text) > G2_LINES - 2) cut++;
+      if (cut < prev.length) text = (cut ? "…" : "") + prev.slice(cut) + "\n\n" + text;
+    }
+    // 先のブロックを収まる分だけ出す。最後のブロックは収まる所で切る
+    for (var i = at + 1; i < blocks.length; i++) {
+      var next = line(i);
+      while (next && lines(text + "\n\n" + next) > G2_LINES) next = next.slice(0, -1);
+      if (next) text += "\n\n" + next;
+      if (next !== line(i)) break;
+    }
     var state = JSON.stringify(ping ? { text: text, mic: listening, ping: ping } : { text: text, mic: listening });
     if (state === told) return;
     told = state;

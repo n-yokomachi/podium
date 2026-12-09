@@ -2,6 +2,11 @@
   "name": "podium",
   "private": true,
   "type": "module",
-  "scripts": { "start": "node podium.mjs" },
-  "dependencies": { "@evenrealities/even_hub_sdk": "^0.0.16" }
+  "scripts": {
+    "start": "node podium.mjs"
+  },
+  "dependencies": {
+    "@evenrealities/even_hub_sdk": "^0.0.16",
+    "@evenrealities/pretext": "^0.1.4"
+  }
 }
