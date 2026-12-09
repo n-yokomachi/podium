@@ -20,14 +20,17 @@
     return list;
   }
 
-  function createFollower(blocks) {
+  var DONE = 2;       // 言い終わった後に進む設定で、ブロックの残りがこの文字数になったら言い終わったとみなす
+
+  // earlyがtrueなら言い終わりそうになった時点で、falseなら言い終わった時点で次のブロックを返す
+  function createFollower(blocks, early) {
     var starts = [], ends = [], leads = [], all = "";
     blocks.forEach(function (s) {
       var t = normalize(s);
       starts.push(all.length);
       all += t;
       ends.push(all.length);
-      leads.push(leadOf(t.length));
+      leads.push(early ? leadOf(t.length) : Math.max(0, Math.min(t.length - 1, DONE)));
     });
     var pos = 0;
     // 位置pを含むブロック

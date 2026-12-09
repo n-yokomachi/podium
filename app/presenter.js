@@ -62,7 +62,7 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
   // 題名、持ち時間、スライドのフォルダ、台本のファイルをdeck.jsonに保存する
   var form = $("settings-form");
   $("gear").addEventListener("click", function () {
-    ["title", "minutes", "slides", "notes"].forEach(function (k) { form.elements[k].value = config[k]; });
+    ["title", "minutes", "slides", "notes", "advance"].forEach(function (k) { form.elements[k].value = config[k]; });
     $("settings-error").textContent = "";
     $("settings").showModal();
   });
@@ -70,7 +70,7 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
   form.addEventListener("submit", function (e) {
     e.preventDefault();
     var body = {};
-    ["title", "minutes", "slides", "notes"].forEach(function (k) { body[k] = form.elements[k].value; });
+    ["title", "minutes", "slides", "notes", "advance"].forEach(function (k) { body[k] = form.elements[k].value; });
     fetch("/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
       .then(function (r) { return r.json(); })
       .then(function (r) {
@@ -226,7 +226,7 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
       var parsed = parse(text), at = keep === true ? block : -1;
       source = text; blocks = parsed.blocks; first = parsed.first; seps = parsed.seps;
       block = 0; scrolled = -1;
-      follower = createFollower(blocks.map(function (b) { return b.text; }));
+      follower = createFollower(blocks.map(function (b) { return b.text; }), config.advance === "early");
       var box = $("notes"), y = box.scrollTop;
       box.textContent = "";
       $("section").textContent = "";

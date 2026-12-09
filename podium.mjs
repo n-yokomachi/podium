@@ -34,7 +34,8 @@ const deckFile = path.join(deckDir, "deck.json");
 // 発表の途中で台本や設定を直しても読み込み直せるように、要求のたびに読む
 function raw() {
   const c = JSON.parse(fs.readFileSync(deckFile, "utf8"));
-  return { title: c.title || path.basename(deckDir), minutes: c.minutes || 0, slides: c.slides || "", notes: c.notes || "" };
+  // advanceは聞き取りで台本を送るタイミング。earlyは言い終わる少し前、doneは言い終わった後
+  return { title: c.title || path.basename(deckDir), minutes: c.minutes || 0, slides: c.slides || "", notes: c.notes || "", advance: c.advance === "done" ? "done" : "early" };
 }
 function config() {
   const c = raw();
@@ -47,6 +48,7 @@ function saveConfig(body) {
     minutes: Math.max(0, Math.round(Number(body.minutes) || 0)),
     slides: String(body.slides || "").trim(),
     notes: String(body.notes || "").trim(),
+    advance: body.advance === "done" ? "done" : "early",
   };
   if (!c.title) return "題名を入れてください";
   if (!c.slides || !fs.existsSync(path.join(locate(c.slides), "index.html"))) return "スライドのフォルダにindex.htmlがありません";

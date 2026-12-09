@@ -41,6 +41,11 @@
     <label>持ち時間（分）<input name="minutes" type="number" min="0" max="999" step="1" inputmode="numeric"></label>
     <label>スライドのフォルダ<input name="slides" type="text" required spellcheck="false"></label>
     <label>台本のファイル<input name="notes" type="text" spellcheck="false"></label>
+    <fieldset>
+      <legend>聞き取りで台本を送るタイミング</legend>
+      <label><input name="advance" type="radio" value="early">言い終わる少し前</label>
+      <label><input name="advance" type="radio" value="done">言い終わった後</label>
+    </fieldset>
     <p id="settings-error" class="error" role="alert"></p>
     <div class="actions">
       <button class="icon text" type="button" id="settings-cancel">キャンセル</button>
