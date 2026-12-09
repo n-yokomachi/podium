@@ -195,6 +195,8 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
     recognition.continuous = true;
     recognition.interimResults = true;
     recognition.onresult = function (e) {
+      // 止めた後に遅れて届いた結果では進めない
+      if (!listening) return;
       // 直近の聞き取りだけを使う。確定した文と途中の文をつなげる
       var text = "";
       for (var i = Math.max(0, e.results.length - 2); i < e.results.length; i++) text += e.results[i][0].transcript;
