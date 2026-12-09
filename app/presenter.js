@@ -332,13 +332,20 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
   // 聞き取りの間は、メガネのマイクの音をサーバーから受け取って、このPCのマイクの代わりに認識へ渡す
   var G2_CHARS = 120; // メガネに出す文字数の目安。直前のブロックと今のブロックと次のブロックは、これより長くても全部を出す
   var G2_MARK = "■ "; // 今のブロックの頭に付ける印。メガネの文字は色や太さを変えられない
+  var G2_PEEK = "□ "; // メガネのスクロールで見ているブロックの頭に付ける印
+  // peekはメガネのスクロールで見ているブロックが今のブロックからいくつ離れているか。台本の位置とスライドは動かさない
+  var peek = 0, peekFrom = 0;
   var useG2 = config.voice === "g2", g2 = null, told = "";
   $("mic").querySelector(".dot").hidden = !useG2;
   function tellGlasses() {
     if (!useG2) return;
-    var text = blocks.length ? G2_MARK + blocks[block].text : "";
-    if (block > 0) text = blocks[block - 1].text + "\n\n" + text;
-    for (var i = block + 1; i < blocks.length && (i === block + 1 || text.length + blocks[i].text.length <= G2_CHARS); i++) text += "\n\n" + blocks[i].text;
+    // 台本が別のブロックへ移ったら、見ている位置を今のブロックへ戻す
+    if (block !== peekFrom) peek = 0;
+    var at = block + peek;
+    function line(i) { return (i === block ? G2_MARK : i === at ? G2_PEEK : "") + blocks[i].text; }
+    var text = blocks.length ? line(at) : "";
+    if (at > 0) text = line(at - 1) + "\n\n" + text;
+    for (var i = at + 1; i < blocks.length && (i === at + 1 || text.length + blocks[i].text.length <= G2_CHARS); i++) text += "\n\n" + line(i);
     var state = JSON.stringify({ text: text, mic: listening });
     if (state === told) return;
     told = state;
@@ -348,8 +355,13 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
   if (useG2) {
     var feed = new EventSource("/g2/feed"), playAt = 0;
     feed.addEventListener("glasses", function (e) { $("mic").classList.toggle("on", +e.data > 0); });
-    // メガネのスクロールで台本のブロックを動かす
-    feed.addEventListener("move", function (e) { setBlock(block + +e.data, true); });
+    // メガネのスクロールで、メガネに出すブロックだけを前後に動かす。タップ（0）で今のブロックへ戻す
+    feed.addEventListener("move", function (e) {
+      if (block !== peekFrom) peek = 0;
+      peekFrom = block;
+      peek = +e.data ? Math.max(-block, Math.min(blocks.length - 1 - block, peek + +e.data)) : 0;
+      tellGlasses();
+    });
     // 届いた音（16kHz、16ビット、モノラルのPCM）を、途切れないように続けて並べて認識へ流す。スピーカーには出さない
     feed.onmessage = function (e) {
       if (!g2) return;

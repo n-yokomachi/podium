@@ -124,9 +124,9 @@ function serveG2(req, res, p, local) {
     });
   }
   if (p === "/g2/move" && req.method === "POST") {
-    // メガネのスクロールを発表者の画面へ渡す。-1は前のブロック、1は次のブロック
+    // メガネのスクロールとタップを発表者の画面へ渡す。-1は前のブロック、1は次のブロック、0は今のブロックへ戻る
     return body(req, (text) => {
-      const step = text.toString("utf8") === "-1" ? -1 : 1;
+      const step = Math.sign(Number(text.toString("utf8"))) || 0;
       g2.feeds.forEach((r) => r.write(`event: move\ndata: ${step}\n\n`));
       send(res, 204, "text/plain", "");
     });
