@@ -298,7 +298,7 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
   }
   $("edit").addEventListener("click", function () {
     // 編集の間に話した内容で台本が動かないように、聞き取りを止める
-    if (!editing && recognition) { setAuto("notes", false); setAuto("slides", false); }
+    if (!editing && recognition) setListening(false);
     setEditing(!editing);
   });
   var size = load("notesSize", 22);
@@ -313,27 +313,23 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
   $("reload").addEventListener("click", function () { loadNotes(); });
 
   // ---- 話した内容に合わせて台本とスライドを進める（試験的な機能） ----
-  // 台本の切り替えは台本の節だけを進める。スライドの切り替えはスライドを進め、台本もそれに付いて進む。
-  // どちらかがオンの間だけ聞き取る
+  // マイクのボタンで聞き取りを始めると台本が進む。台本が切れ目を越えたときにスライドも進む
   var Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  var auto = { notes: false, slides: false }, listening = false, recognition = null;
-  function setAuto(kind, on) {
-    auto[kind] = on;
-    $("mic").setAttribute("aria-pressed", String(auto.notes));
-    $("mic-slides").setAttribute("aria-pressed", String(auto.slides));
-    var want = auto.notes || auto.slides;
-    if (want === listening) return;
-    listening = want;
-    if (want) recognition.start(); else recognition.stop();
+  var listening = false, recognition = null;
+  function setListening(on) {
+    if (on === listening) return;
+    listening = on;
+    $("mic").setAttribute("aria-pressed", String(on));
+    if (on) recognition.start(); else recognition.stop();
     paint();
   }
-  // 聞き取りでブロックbへ進む。節が変わり、スライドの切り替えがオンなら、変わった節の数だけスライドも進める
+  // 聞き取りでブロックbへ進む。節が変わったら、変わった節の数だけスライドも進める
   function follow(b) {
     var d = blocks[b].section - blocks[block].section;
-    if (auto.slides && d > 0) goto(count ? Math.min(count - 1, cur + d) : cur + d, true, true);
+    if (d > 0) goto(count ? Math.min(count - 1, cur + d) : cur + d, true, true);
     setBlock(b);
   }
-  if (!Recognition) $("mic").disabled = $("mic-slides").disabled = true;
+  if (!Recognition) $("mic").disabled = true;
   else {
     recognition = new Recognition();
     recognition.lang = "ja-JP";
@@ -352,13 +348,9 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
     // 無音が続くと認識が終わるので、オンの間は始め直す
     recognition.onend = function () { if (listening) recognition.start(); };
     recognition.onerror = function (e) {
-      if (e.error === "not-allowed" || e.error === "service-not-allowed" || e.error === "audio-capture") {
-        setAuto("notes", false);
-        setAuto("slides", false);
-      }
+      if (e.error === "not-allowed" || e.error === "service-not-allowed" || e.error === "audio-capture") setListening(false);
     };
-    $("mic").addEventListener("click", function () { setAuto("notes", !auto.notes); });
-    $("mic-slides").addEventListener("click", function () { setAuto("slides", !auto.slides); });
+    $("mic").addEventListener("click", function () { setListening(!listening); });
   }
 
   // ---- 操作 ----

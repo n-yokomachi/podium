@@ -70,12 +70,9 @@ section { display: flex; flex-direction: column; min-height: 0; gap: 8px; }
 .last[hidden] { display: none; }
 .last svg { width: 32px; height: 32px; }
 
-/* 矢印を中央に、音声でスライドを進める切り替えを右端に入れる */
-.nav { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; }
-.steps { display: flex; align-items: center; gap: 16px; }
-.steps .num { min-width: 96px; text-align: center; font-size: 16px; }
-.steps button.icon { width: 72px; }
-#mic-slides { justify-self: end; }
+.nav { display: flex; align-items: center; justify-content: center; gap: 16px; }
+.nav .num { min-width: 96px; text-align: center; font-size: 16px; }
+.nav button.icon { width: 72px; }
 
 .timer {
   display: flex; align-items: center; gap: 28px; flex: 1; min-height: 0;
