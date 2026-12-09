@@ -81,7 +81,7 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
 
   // ---- スライドの位置 ----
   var cur = 0, count = null, lastPong = 0;
-  // 台本の節は既定でスライドと同じ番号になる。shiftは台本だけを動かした分のずれ。
+  // 台本の節は既定でスライドと同じ番号になる。shiftは台本がスライドより先にある分のずれ。
   // blocksは節をさらに分けた単位で、blockが今のブロック、first[節]がその節の最初のブロックである
   // scrolledは台本の表示を最後に送ったブロック
   var blocks = [], first = [], block = 0, shift = 0, follower = null, scrolled = -1;
@@ -174,10 +174,17 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
     // 手で動かしたブロックに、話した内容の照合の位置を合わせる
     if (follower.block() !== block) follower.seek(block);
   }
-  function setBlock(b) {
+  // ブロックbを今の位置にする。syncのときは、そのブロックの節に対応するスライドへ移る。
+  // スライドが節より少なくて移れない分だけがずれとして残る
+  function setBlock(b, sync) {
     if (!blocks.length) return;
     block = Math.max(0, Math.min(blocks.length - 1, b));
-    shift = blocks[block].section - cur;
+    var s = blocks[block].section;
+    if (sync) {
+      var target = count ? Math.min(count - 1, s) : s;
+      shift = s - target;
+      goto(target, true);
+    } else shift = s - cur;
     renderNotes();
   }
   function loadNotes() {
@@ -199,7 +206,7 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
         el.dataset.slide = b.section + 1;
         el.textContent = b.text;
         // ブロックのクリックで、そのブロックを今の位置にする
-        el.addEventListener("click", function () { setBlock(i); });
+        el.addEventListener("click", function () { setBlock(i, true); });
         box.appendChild(el);
       });
       renderNotes();
@@ -282,8 +289,8 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
       case "ArrowLeft": case "PageUp": case "Backspace": goto(cur - 1, true); break;
       case "Home": goto(0, false); break;
       case "End": if (count) goto(count - 1, false); break;
-      case "ArrowDown": setBlock(block + 1); break;
-      case "ArrowUp": setBlock(block - 1); break;
+      case "ArrowDown": setBlock(block + 1, true); break;
+      case "ArrowUp": setBlock(block - 1, true); break;
       case "t": case "T": timer.toggle(); break;
       default: return;
     }
