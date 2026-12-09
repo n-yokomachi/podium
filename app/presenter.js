@@ -16,6 +16,8 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
   var timer = (function () {
     // base: 止まっている間に数え終えたミリ秒。since: 動き始めた時刻（止まっている間はnull）
     var s = load("timer", { base: 0, since: null });
+    // 画面を読み込んだときは止まった状態で始める。動いていた分の経過は残す
+    if (s.since) { s.base += Date.now() - s.since; s.since = null; }
     function elapsed() { return s.base + (s.since ? Date.now() - s.since : 0); }
     function fmt(ms) {
       var sec = Math.floor(Math.abs(ms) / 1000), m = Math.floor(sec / 60);
@@ -84,13 +86,15 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
   // 台本の節は既定でスライドと同じ番号になる。shiftは台本がスライドより先にある分のずれ。
   // blocksは節をさらに分けた単位で、blockが今のブロック、first[節]がその節の最初のブロックである
   // scrolledは台本の表示を最後に送ったブロック
-  var blocks = [], first = [], block = 0, shift = 0, follower = null, scrolled = -1;
+  // sourceは台本のファイルの中身、sepsは切れ目の行の場所
+  var blocks = [], first = [], block = 0, shift = 0, follower = null, scrolled = -1, source = "", seps = [];
 
   function sendGo(animate) { channel.postMessage({ type: "go", n: cur, count: count, animate: animate }); }
-  function goto(n, animate) {
+  // byUserはスライドを進める操作と音声での送りのときに付ける。そのときだけタイマーを自動で始める
+  function goto(n, animate, byUser) {
     n = Math.max(0, count ? Math.min(count - 1, n) : n);
     if (n === cur) return;
-    if (n > cur) timer.startOnce();
+    if (byUser && n > cur) timer.startOnce();
     cur = n;
     sendGo(animate);
     render();
@@ -114,7 +118,7 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
       showLink();
       // 閲覧者の画面で直接進めたときと、発表者の画面を読み込み直したときは、閲覧者の画面の位置に合わせる
       if ((m.type === "at" || (m.type === "ready" && adopt)) && m.n !== cur) {
-        if (m.n > cur) timer.startOnce();
+        if (m.type === "at" && m.n > cur) timer.startOnce();
         cur = m.n;
       }
       adopt = false;
@@ -135,22 +139,39 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
   });
 
   // ---- 台本 ----
-  // 節（---で分けた単位）はスライドに対応する。節を段落と文で分けたブロックを、読む位置の単位にする
-  function split(text) {
-    var out = [];
-    text.split(/\n\s*\n/).forEach(function (para) {
-      para = para.trim();
-      if (!para) return;
-      if (para.length <= 70) { out.push(para); return; }
-      // 長い段落は文で分ける。短い文は前の文につなげる
-      var start = out.length;
-      (para.match(/[^。！？]+[。！？]*\s*/g) || [para]).forEach(function (sentence) {
-        sentence = sentence.trim();
-        if (!sentence) return;
-        if (out.length > start && sentence.length < 12) out[out.length - 1] += sentence; else out.push(sentence);
-      });
+  // 節（---で分けた単位）はスライドに対応する。節を段落と文で分けたブロックを、読む位置の単位にする。
+  // 画面から台本を直せるように、ブロックと切れ目がファイルのどこにあるか（at、end、seps）を持つ
+  function parse(text) {
+    var out = { blocks: [], first: [], seps: [] };
+    if (!text.trim()) return out;
+    var ranges = [], from = 0, re = /^---[ \t]*$/gm, m;
+    while ((m = re.exec(text))) {
+      ranges.push([from, m.index]);
+      out.seps.push([m.index, m.index + m[0].length]);
+      from = m.index + m[0].length;
+    }
+    ranges.push([from, text.length]);
+    ranges.forEach(function (r, section) {
+      out.first.push(out.blocks.length);
+      var body = text.slice(r[0], r[1]), paras = /[^\n]*\S[^\n]*(?:\n[^\n]*\S[^\n]*)*/g, p;
+      while ((p = paras.exec(body))) {
+        var para = p[0].trim(), at = r[0] + p.index + (p[0].length - p[0].trimStart().length);
+        if (para.length <= 70) { out.blocks.push({ text: para, section: section, at: at, end: at + para.length }); continue; }
+        // 長い段落は文で分ける。短い文は前の文につなげる
+        var start = out.blocks.length, sentences = /[^。！？]+[。！？]*\s*/g, q;
+        while ((q = sentences.exec(para))) {
+          var sentence = q[0].trim();
+          if (!sentence) continue;
+          var sAt = at + q.index + (q[0].length - q[0].trimStart().length), last = out.blocks[out.blocks.length - 1];
+          if (out.blocks.length > start && sentence.length < 12) {
+            last.end = sAt + sentence.length;
+            last.text = text.slice(last.at, last.end);
+          } else out.blocks.push({ text: sentence, section: section, at: sAt, end: sAt + sentence.length });
+        }
+      }
+      if (out.blocks.length === out.first[section]) out.blocks.push({ text: "", section: section, at: r[1], end: r[1] });
     });
-    return out.length ? out : [""];
+    return out;
   }
   function wantSection() { return Math.max(0, Math.min(first.length - 1, cur + shift)); }
   function renderNotes() {
@@ -163,10 +184,10 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
       el.classList.toggle("cur", i === block);
       el.classList.toggle("prev", i === block - 1);
     });
-    // 直前のブロックは話し終わる途中なので、画面に残す。直前のブロックが長いときは今のブロックが隠れない所まで送る
     // 送るのはブロックが変わったときだけにする。手でスクロールした位置を、同じブロックにいる間は動かさない
     if (block !== scrolled) {
       scrolled = block;
+      // 直前のブロックは話し終わる途中なので、画面に残す。直前のブロックが長いときは今のブロックが隠れない所まで送る
       var top = function (i) { return els[i].offsetTop - box.offsetTop; };
       var to = block ? Math.max(top(block - 1), top(block) - box.clientHeight * 0.45) : 0;
       box.scrollTo({ top: to - 8, behavior: "smooth" });
@@ -182,8 +203,8 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
       var n = i === p.block ? p.chars : i === p.block - 1 ? blocks[i].text.length : 0;
       if (+el.dataset.said === n) return;
       el.dataset.said = n;
-      el.firstChild.textContent = blocks[i].text.slice(0, n);
-      el.lastChild.textContent = blocks[i].text.slice(n);
+      el._said.textContent = blocks[i].text.slice(0, n);
+      el._rest.textContent = blocks[i].text.slice(n);
     });
   }
   // ブロックbを今の位置にする。syncのときは、そのブロックの節に対応するスライドへ移る。
@@ -199,35 +220,87 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
     } else shift = s - cur;
     renderNotes();
   }
-  function loadNotes() {
+  // keepは台本を直した後の読み込みで、今のブロックの番号とスクロールの位置を保つ
+  function loadNotes(keep) {
     fetch("/notes").then(function (r) { return r.ok ? r.text() : ""; }).then(function (text) {
-      var sections = text.split(/^---[ \t]*$/m).map(function (s) { return s.trim(); });
-      if (sections.length === 1 && !sections[0]) sections = [];
-      blocks = []; first = []; block = 0; scrolled = -1;
-      sections.forEach(function (s, i) {
-        first.push(blocks.length);
-        split(s).forEach(function (t) { blocks.push({ text: t, section: i }); });
-      });
+      var parsed = parse(text), at = keep === true ? block : -1;
+      source = text; blocks = parsed.blocks; first = parsed.first; seps = parsed.seps;
+      block = 0; scrolled = -1;
       follower = createFollower(blocks.map(function (b) { return b.text; }));
-      var box = $("notes");
+      var box = $("notes"), y = box.scrollTop;
       box.textContent = "";
       $("section").textContent = "";
       blocks.forEach(function (b, i) {
+        var head = first[b.section] === i;
         var el = document.createElement("div");
-        el.className = first[b.section] === i ? "note head" : "note";
-        el.dataset.slide = b.section + 1;
+        el.className = head ? "note head" : "note";
         el.dataset.said = 0;
-        var said = document.createElement("span");
-        said.className = "said";
-        el.appendChild(said);
-        el.appendChild(document.createTextNode(b.text));
-        // ブロックのクリックで、そのブロックを今の位置にする
-        el.addEventListener("click", function () { setBlock(i, true); });
+        if (i) {
+          // ブロックの間の切れ目。編集の間はクリックで切れ目を入れたり外したりする
+          var anchor = document.createElement("button");
+          anchor.type = "button";
+          anchor.className = "anchor";
+          anchor.dataset.slide = b.section + 1;
+          anchor.title = head ? "スライドの切れ目を外す" : "ここをスライドの切れ目にする";
+          anchor.addEventListener("click", function (e) { e.stopPropagation(); toggleAnchor(i); });
+          el.appendChild(anchor);
+        }
+        var body = document.createElement("span");
+        body.className = "text";
+        el._said = document.createElement("span");
+        el._said.className = "said";
+        el._rest = document.createElement("span");
+        el._rest.textContent = b.text;
+        body.appendChild(el._said);
+        body.appendChild(el._rest);
+        el.appendChild(body);
+        // ブロックのクリックで、そのブロックを今の位置にする。編集の間は文を直せる
+        el.addEventListener("click", function () { if (!editing) setBlock(i, true); });
+        body.addEventListener("focus", function () { body.textContent = b.text; });
+        body.addEventListener("blur", function () {
+          var edited = body.textContent.trim();
+          if (edited !== b.text) write(source.slice(0, b.at) + edited + source.slice(b.end), i);
+        });
         box.appendChild(el);
       });
-      renderNotes();
+      setEditing(editing);
+      if (at >= 0 && blocks.length) {
+        // 直した所のスライドが見えるように、今のブロックの節のスライドへ移る
+        scrolled = Math.min(blocks.length - 1, at);
+        setBlock(scrolled, true);
+        box.scrollTop = y;
+      } else renderNotes();
     });
   }
+
+  // ---- 台本の編集 ----
+  // 編集の間は、ブロックの文を直せる。ブロックの間をクリックすると、スライドの切れ目（---の行）を入れたり外したりできる
+  var editing = false;
+  function setEditing(on) {
+    editing = on;
+    $("edit").setAttribute("aria-pressed", String(on));
+    $("notes").classList.toggle("editing", on);
+    Array.prototype.forEach.call($("notes").querySelectorAll(".text"), function (el) {
+      if (on) el.setAttribute("contenteditable", "plaintext-only"); else el.removeAttribute("contenteditable");
+    });
+  }
+  // 直した台本をファイルに書いて読み込み直す。atは今の位置にするブロック
+  function write(text, at) {
+    fetch("/notes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: text }) })
+      .then(function (r) { if (r.ok) { block = at; loadNotes(true); } });
+  }
+  function toggleAnchor(i) {
+    var b = blocks[i];
+    if (first[b.section] === i) {
+      var sep = seps[b.section - 1];
+      write(source.slice(0, sep[0]).replace(/\s+$/, "") + "\n\n" + source.slice(sep[1]).replace(/^\s+/, ""), i);
+    } else write(source.slice(0, b.at).replace(/\s+$/, "") + "\n\n---\n\n" + source.slice(b.at), i);
+  }
+  $("edit").addEventListener("click", function () {
+    // 編集の間に話した内容で台本が動かないように、聞き取りを止める
+    if (!editing && recognition) { setAuto("notes", false); setAuto("slides", false); }
+    setEditing(!editing);
+  });
   var size = load("notesSize", 22);
   function setSize(px) {
     size = Math.max(14, Math.min(48, px));
@@ -237,7 +310,7 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
   setSize(size);
   $("smaller").addEventListener("click", function () { setSize(size - 2); });
   $("larger").addEventListener("click", function () { setSize(size + 2); });
-  $("reload").addEventListener("click", loadNotes);
+  $("reload").addEventListener("click", function () { loadNotes(); });
 
   // ---- 話した内容に合わせて台本とスライドを進める（試験的な機能） ----
   // 台本の切り替えは台本の節だけを進める。スライドの切り替えはスライドを進め、台本もそれに付いて進む。
@@ -257,7 +330,7 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
   // 聞き取りでブロックbへ進む。節が変わり、スライドの切り替えがオンなら、変わった節の数だけスライドも進める
   function follow(b) {
     var d = blocks[b].section - blocks[block].section;
-    if (auto.slides && d > 0) goto(count ? Math.min(count - 1, cur + d) : cur + d, true);
+    if (auto.slides && d > 0) goto(count ? Math.min(count - 1, cur + d) : cur + d, true, true);
     setBlock(b);
   }
   if (!Recognition) $("mic").disabled = $("mic-slides").disabled = true;
@@ -290,17 +363,17 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
 
   // ---- 操作 ----
   $("prev").addEventListener("click", function () { goto(cur - 1, true); });
-  $("forward").addEventListener("click", function () { goto(cur + 1, true); });
+  $("forward").addEventListener("click", function () { goto(cur + 1, true, true); });
   // スライドのクリックは閲覧者の画面と同じにする。左3割で戻り、それ以外で進む
   $("stage").addEventListener("click", function (e) {
     var r = this.getBoundingClientRect();
-    goto(cur + (e.clientX - r.left < r.width * 0.3 ? -1 : 1), true);
+    goto(cur + (e.clientX - r.left < r.width * 0.3 ? -1 : 1), true, true);
   });
-  $("upnext").addEventListener("click", function () { goto(cur + 1, true); });
+  $("upnext").addEventListener("click", function () { goto(cur + 1, true, true); });
   document.addEventListener("keydown", function (e) {
-    if (e.metaKey || e.ctrlKey || e.altKey || e.target.tagName === "INPUT" || $("settings").open) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || e.target.tagName === "INPUT" || e.target.isContentEditable || $("settings").open) return;
     switch (e.key) {
-      case "ArrowRight": case "PageDown": case " ": case "Enter": goto(cur + 1, true); break;
+      case "ArrowRight": case "PageDown": case " ": case "Enter": goto(cur + 1, true, true); break;
       case "ArrowLeft": case "PageUp": case "Backspace": goto(cur - 1, true); break;
       case "Home": goto(0, false); break;
       case "End": if (count) goto(count - 1, false); break;

@@ -93,6 +93,22 @@ http.createServer((req, res) => {
       return;
     }
     const c = config();
+    if (p === "/notes" && req.method === "POST") {
+      // 発表者の画面で直した台本をファイルに書く
+      if (req.headers.origin !== `http://${req.headers.host}`) return send(res, 403, "text/plain", "forbidden");
+      if (!c.notes) return send(res, 404, "text/plain", "");
+      let data = "";
+      req.on("data", (chunk) => { data += chunk; });
+      req.on("end", () => {
+        try {
+          fs.writeFileSync(c.notes, String(JSON.parse(data).text));
+          send(res, 200, "text/plain", "");
+        } catch (e) {
+          send(res, 500, "text/plain; charset=utf-8", String(e.message || e));
+        }
+      });
+      return;
+    }
     if (p === "/") return sendFile(res, appDir, "presenter.html");
     if (p.startsWith("/app/")) return sendFile(res, appDir, p.slice(5));
     if (p === "/config") return send(res, 200, TYPES[".json"], JSON.stringify({ id: path.basename(deckDir), ...raw() }));

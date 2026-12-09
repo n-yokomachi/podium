@@ -122,14 +122,33 @@ header .tools { gap: 8px; }
   font-size: var(--notes-size); line-height: 1.7;
 }
 .note { position: relative; padding: 8px 14px; border-radius: var(--radius); white-space: pre-wrap; color: var(--muted); opacity: .5; cursor: pointer; }
-.note + .note { margin-top: 4px; }
-/* 節の初め（スライドの切れ目）を線で示す */
-.note.head:not(:first-child) { margin-top: 26px; }
-.note.head:not(:first-child)::before { content: ""; position: absolute; left: 0; right: 0; top: -14px; border-top: 1px solid var(--line); }
-.note.head:not(:first-child)::after {
-  content: attr(data-slide); position: absolute; right: 8px; top: -24px; padding: 0 8px;
-  background: var(--panel); color: var(--muted); font: 12px/20px "JetBrains Mono", ui-monospace, Menlo, monospace;
+/* ブロックの間の切れ目。節の初め（スライドの切れ目）は線とスライドの番号で示す */
+.note { --gap: 4px; }
+.note + .note { margin-top: var(--gap); }
+.note.head { --gap: 26px; }
+.anchor {
+  position: absolute; left: 0; right: 0; top: calc(-1 * var(--gap)); height: var(--gap); padding: 0;
+  display: none; border: 0; background: none; color: var(--muted); font: 12px/20px "JetBrains Mono", ui-monospace, Menlo, monospace;
+  pointer-events: none;
 }
+.note.head .anchor { display: block; }
+.anchor::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid var(--line); }
+.note.head .anchor::after {
+  content: attr(data-slide); position: absolute; right: 8px; top: calc(50% - 10px); padding: 0 8px; background: var(--panel);
+}
+/* 編集の間はブロックの間を広げて、どこでも切れ目を入れたり外したりできるようにする */
+.notes.editing .note { --gap: 26px; opacity: 1; cursor: default; }
+.notes.editing .anchor { display: block; pointer-events: auto; cursor: pointer; }
+.notes.editing .note:not(.head) .anchor::before { border-top-style: dashed; opacity: .35; }
+.notes.editing .note:not(.head) .anchor::after {
+  content: "＋"; position: absolute; left: calc(50% - 14px); top: calc(50% - 10px); width: 28px; background: var(--panel); opacity: .35;
+}
+.notes.editing .note.head .anchor { color: var(--accent); }
+.notes.editing .note.head .anchor::before { border-color: var(--accent); }
+.notes.editing .anchor:hover::before, .notes.editing .anchor:hover::after { opacity: 1; border-color: var(--accent); color: var(--accent); }
+.notes.editing .note.head .anchor:hover::after { content: "×"; }
+.notes.editing .text { display: block; cursor: text; outline: none; }
+.notes.editing .text:focus { box-shadow: 0 0 0 1px var(--accent); border-radius: var(--radius); }
 /* 直前のブロックはまだ話している途中なので、読める濃さで残す */
 .note.prev { color: var(--text); opacity: .85; }
 .note.cur { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--text); opacity: 1; }
