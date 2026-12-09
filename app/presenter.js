@@ -60,9 +60,9 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
 
   // ---- 設定 ----
   // 題名、持ち時間、スライドのフォルダ、台本のファイルをdeck.jsonに保存する
-  var form = $("settings-form");
+  var form = $("settings-form"), FIELDS = ["title", "minutes", "slides", "notes", "advance", "voice"];
   $("gear").addEventListener("click", function () {
-    ["title", "minutes", "slides", "notes", "advance"].forEach(function (k) { form.elements[k].value = config[k]; });
+    FIELDS.forEach(function (k) { form.elements[k].value = config[k]; });
     $("settings-error").textContent = "";
     $("settings").showModal();
   });
@@ -70,7 +70,7 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
   form.addEventListener("submit", function (e) {
     e.preventDefault();
     var body = {};
-    ["title", "minutes", "slides", "notes", "advance"].forEach(function (k) { body[k] = form.elements[k].value; });
+    FIELDS.forEach(function (k) { body[k] = form.elements[k].value; });
     fetch("/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
       .then(function (r) { return r.json(); })
       .then(function (r) {
@@ -195,6 +195,7 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
     // 手で動かしたブロックに、話した内容の照合の位置を合わせる
     if (follower.block() !== block) follower.seek(block);
     paint();
+    tellGlasses();
   }
   // 聞き取りがオンの間、話し終えた所までの文字の色を変える。色を付けるのは読んでいるブロックとその直前だけにする
   function paint() {
@@ -320,8 +321,56 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
     if (on === listening) return;
     listening = on;
     $("mic").setAttribute("aria-pressed", String(on));
-    if (on) recognition.start(); else recognition.stop();
+    if (on) { if (useG2) g2Open(); hear(); } else { recognition.stop(); g2Close(); }
     paint();
+    tellGlasses();
+  }
+  function hear() { if (g2) recognition.start(g2.track); else recognition.start(); }
+
+  // ---- Even G2との連携 ----
+  // 聞き取りに使うマイクがEven G2のときは、今のブロックから先の台本をメガネに出す。
+  // 聞き取りの間は、メガネのマイクの音をサーバーから受け取って、このPCのマイクの代わりに認識へ渡す
+  var G2_CHARS = 120; // メガネに出す文字数の目安。今のブロックと次のブロックは、これより長くても全部を出す
+  var useG2 = config.voice === "g2", g2 = null, told = "";
+  $("mic").querySelector(".dot").hidden = !useG2;
+  function tellGlasses() {
+    if (!useG2) return;
+    var text = blocks.length ? blocks[block].text : "";
+    for (var i = block + 1; i < blocks.length && (i === block + 1 || text.length + blocks[i].text.length <= G2_CHARS); i++) text += "\n\n" + blocks[i].text;
+    var state = JSON.stringify({ text: text, mic: listening });
+    if (state === told) return;
+    told = state;
+    fetch("/g2/state", { method: "POST", body: state });
+  }
+  // メガネの画面とつながっているかを、マイクのボタンの点で示す
+  if (useG2) {
+    var feed = new EventSource("/g2/feed"), playAt = 0;
+    feed.addEventListener("glasses", function (e) { $("mic").classList.toggle("on", +e.data > 0); });
+    // 届いた音（16kHz、16ビット、モノラルのPCM）を、途切れないように続けて並べて認識へ流す。スピーカーには出さない
+    feed.onmessage = function (e) {
+      if (!g2) return;
+      var bytes = Uint8Array.from(atob(e.data), function (c) { return c.charCodeAt(0); });
+      var pcm = new Int16Array(bytes.buffer, 0, bytes.length >> 1);
+      if (!pcm.length) return;
+      var buffer = g2.ctx.createBuffer(1, pcm.length, 16000), data = buffer.getChannelData(0);
+      for (var i = 0; i < pcm.length; i++) data[i] = pcm[i] / 32768;
+      var node = g2.ctx.createBufferSource();
+      node.buffer = buffer;
+      node.connect(g2.out);
+      playAt = Math.max(playAt, g2.ctx.currentTime + 0.05);
+      node.start(playAt);
+      playAt += buffer.duration;
+    };
+  }
+  function g2Open() {
+    var ctx = new AudioContext(), out = ctx.createMediaStreamDestination();
+    playAt = 0;
+    g2 = { ctx: ctx, out: out, track: out.stream.getAudioTracks()[0] };
+  }
+  function g2Close() {
+    if (!g2) return;
+    g2.ctx.close();
+    g2 = null;
   }
   // 聞き取りでブロックbへ進む。節が変わったら、変わった節の数だけスライドも進める
   function follow(b) {
@@ -346,7 +395,7 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
       if (at > block) follow(at); else paint();
     };
     // 無音が続くと認識が終わるので、オンの間は始め直す
-    recognition.onend = function () { if (listening) recognition.start(); };
+    recognition.onend = function () { if (listening) hear(); };
     recognition.onerror = function (e) {
       if (e.error === "not-allowed" || e.error === "service-not-allowed" || e.error === "audio-capture") setListening(false);
     };

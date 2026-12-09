@@ -46,6 +46,11 @@
       <label><input name="advance" type="radio" value="early">言い終わる少し前</label>
       <label><input name="advance" type="radio" value="done">言い終わった後</label>
     </fieldset>
+    <fieldset>
+      <legend>聞き取りに使うマイク</legend>
+      <label><input name="voice" type="radio" value="pc">このPC</label>
+      <label><input name="voice" type="radio" value="g2">Even G2</label>
+    </fieldset>
     <p id="settings-error" class="error" role="alert"></p>
     <div class="actions">
       <button class="icon text" type="button" id="settings-cancel">キャンセル</button>
@@ -88,7 +93,7 @@
     <div class="notes-bar">
       <span id="section" class="num"></span>
       <span class="tools">
-        <button id="mic" class="icon" type="button" title="話した内容を聞き取って台本とスライドを進める（試験的な機能）" aria-label="話した内容を聞き取って台本とスライドを進める" aria-pressed="false"><svg><use href="#i-mic"/></svg></button>
+        <button id="mic" class="icon" type="button" title="話した内容を聞き取って台本とスライドを進める（試験的な機能）" aria-label="話した内容を聞き取って台本とスライドを進める" aria-pressed="false"><svg><use href="#i-mic"/></svg><span class="dot" hidden></span></button>
         <button id="edit" class="icon" type="button" title="台本とスライドの切れ目を編集する" aria-label="台本とスライドの切れ目を編集する" aria-pressed="false"><svg><use href="#i-pencil"/></svg></button>
         <button id="smaller" class="icon text" type="button" title="文字を小さくする" aria-label="文字を小さくする">A−</button>
         <button id="larger" class="icon text" type="button" title="文字を大きくする" aria-label="文字を大きくする">A＋</button>

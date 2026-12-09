@@ -5,6 +5,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 const args = process.argv.slice(2);
@@ -35,7 +36,11 @@ const deckFile = path.join(deckDir, "deck.json");
 function raw() {
   const c = JSON.parse(fs.readFileSync(deckFile, "utf8"));
   // advanceは聞き取りで台本を送るタイミング。earlyは言い終わる少し前、doneは言い終わった後
-  return { title: c.title || path.basename(deckDir), minutes: c.minutes || 0, slides: c.slides || "", notes: c.notes || "", advance: c.advance === "done" ? "done" : "early" };
+  // voiceは聞き取りに使うマイク。pcはこのPCのマイク、g2はEven G2のマイク
+  return {
+    title: c.title || path.basename(deckDir), minutes: c.minutes || 0, slides: c.slides || "", notes: c.notes || "",
+    advance: c.advance === "done" ? "done" : "early", voice: c.voice === "g2" ? "g2" : "pc",
+  };
 }
 function config() {
   const c = raw();
@@ -49,6 +54,7 @@ function saveConfig(body) {
     slides: String(body.slides || "").trim(),
     notes: String(body.notes || "").trim(),
     advance: body.advance === "done" ? "done" : "early",
+    voice: body.voice === "g2" ? "g2" : "pc",
   };
   if (!c.title) return "題名を入れてください";
   if (!c.slides || !fs.existsSync(path.join(locate(c.slides), "index.html"))) return "スライドのフォルダにindex.htmlがありません";
@@ -78,10 +84,67 @@ function sendFile(res, root, rel, inject) {
   });
 }
 
+// ---- Even G2との連携 ----
+// メガネの画面はEven Appの中のWebViewで動くので、スマートフォンからこのサーバーへつなぐ。
+// スマートフォンに見せるのは/g2/の下だけにして、起動のたびに作るキーを付けたURLでだけ受け付ける
+const g2Key = crypto.randomBytes(8).toString("hex");
+const sdkFile = path.join(path.dirname(appDir), "node_modules/@evenrealities/even_hub_sdk/dist/index.js");
+// stateはメガネに出す文とマイクのオンとオフ。glassesはメガネの画面への接続、feedsは発表者の画面への接続
+const g2 = { state: JSON.stringify({ text: "", mic: false }), glasses: new Set(), feeds: new Set() };
+function stream(req, res, set, first) {
+  res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
+  res.write(first);
+  set.add(res);
+  req.on("close", () => { set.delete(res); tellFeeds(); });
+  tellFeeds();
+}
+// 発表者の画面に、メガネの画面がつながっている数を知らせる
+function tellFeeds() { g2.feeds.forEach((r) => r.write(`event: glasses\ndata: ${g2.glasses.size}\n\n`)); }
+function body(req, done) {
+  const chunks = [];
+  req.on("data", (chunk) => chunks.push(chunk));
+  req.on("end", () => done(Buffer.concat(chunks)));
+}
+function serveG2(req, res, p, local) {
+  if (p === "/g2/") return sendFile(res, appDir, "g2.html");
+  if (p === "/g2/sdk.js") {
+    if (!fs.existsSync(sdkFile)) return send(res, 404, "text/plain; charset=utf-8", "npm installを実行してください");
+    return send(res, 200, TYPES[".js"], fs.readFileSync(sdkFile));
+  }
+  if (p === "/g2/state" && req.method === "GET") return stream(req, res, g2.glasses, `data: ${g2.state}\n\n`);
+  if (p === "/g2/audio" && req.method === "POST") {
+    // メガネのマイクの音（16kHz、16ビット、モノラルのPCM）を発表者の画面へ渡す
+    return body(req, (pcm) => {
+      const data = `data: ${pcm.toString("base64")}\n\n`;
+      g2.feeds.forEach((r) => r.write(data));
+      send(res, 204, "text/plain", "");
+    });
+  }
+  // ここから下は発表者の画面だけが使う
+  if (!local) return send(res, 403, "text/plain", "forbidden");
+  if (p === "/g2/feed") return stream(req, res, g2.feeds, "");
+  if (p === "/g2/state" && req.method === "POST") {
+    if (req.headers.origin !== `http://${req.headers.host}`) return send(res, 403, "text/plain", "forbidden");
+    return body(req, (json) => {
+      try { g2.state = JSON.stringify(JSON.parse(json.toString("utf8"))); } catch (e) { return send(res, 400, "text/plain", ""); }
+      g2.glasses.forEach((r) => r.write(`data: ${g2.state}\n\n`));
+      send(res, 204, "text/plain", "");
+    });
+  }
+  send(res, 404, "text/plain", "not found");
+}
+
 http.createServer((req, res) => {
   try {
     const url = new URL(req.url, "http://localhost");
     const p = decodeURIComponent(url.pathname);
+    const local = ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress);
+    if (p.startsWith("/g2/")) {
+      if (!local && !(raw().voice === "g2" && url.searchParams.get("k") === g2Key)) return send(res, 403, "text/plain", "forbidden");
+      return serveG2(req, res, p, local);
+    }
+    // このPCの外からは、Even G2との連携のほかを受け付けない
+    if (!local) return send(res, 403, "text/plain", "forbidden");
     if (p === "/config" && req.method === "POST") {
       // ほかのサイトのページからの書き込みを受け付けない
       if (req.headers.origin !== `http://${req.headers.host}`) return send(res, 403, "text/plain", "forbidden");
@@ -128,9 +191,11 @@ http.createServer((req, res) => {
   } catch (e) {
     send(res, 500, "text/plain; charset=utf-8", String(e.message || e));
   }
-}).listen(port, "127.0.0.1", () => {
+}).listen(port, () => {
   const c = config();
   console.log(`${c.title}`);
   console.log(`発表者の画面: http://127.0.0.1:${port}/`);
   console.log(`閲覧者の画面: http://127.0.0.1:${port}/deck/`);
+  const lan = Object.values(os.networkInterfaces()).flat().find((i) => i.family === "IPv4" && !i.internal);
+  if (lan) console.log(`Even G2の画面: http://${lan.address}:${port}/g2/?k=${g2Key}`);
 });

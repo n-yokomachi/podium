@@ -39,11 +39,12 @@ button.icon:disabled { color: var(--line); cursor: default; }
 button.icon.text { font-size: 13px; }
 button.icon[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); }
 
-/* 閲覧者の画面とつながっているかを、画面のアイコンの色と点で示す */
+/* 閲覧者の画面とつながっているかを、画面のアイコンの色と点で示す。Even G2とつながっているかは、マイクのボタンの点で示す */
 #open { color: var(--muted); }
-#open .dot { position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--over); }
+.dot { position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--over); }
+.dot[hidden] { display: none; }
 #open.on { color: var(--accent); border-color: var(--accent); }
-#open.on .dot { background: var(--accent); }
+.on > .dot { background: var(--accent); }
 
 main {
   display: grid;

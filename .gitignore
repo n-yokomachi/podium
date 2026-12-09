@@ -1,3 +1,4 @@
 # 登壇ごとの設定とスライドは、完成するまでgitで管理しない
 decks/*/
+node_modules/
 .DS_Store
