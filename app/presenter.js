@@ -12,110 +12,6 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
     try { localStorage.setItem(PREFIX + key, JSON.stringify(value)); } catch (e) { /* 保存なしで続ける */ }
   }
 
-  // ---- スライドの位置 ----
-  var cur = 0, count = null, lastPong = 0;
-  // 台本の節は既定でスライドと同じ番号になる。shiftは台本だけを動かした分のずれ
-  var notes = [], shift = 0;
-
-  function sendGo(animate) { channel.postMessage({ type: "go", n: cur, count: count, animate: animate }); }
-  function goto(n, animate) {
-    n = Math.max(0, count ? Math.min(count - 1, n) : n);
-    if (n === cur) return;
-    if (n > cur) timer.startOnce();
-    cur = n;
-    sendGo(animate);
-    render();
-  }
-  function render() {
-    $("position").textContent = cur + 1 + (count ? " / " + count : "");
-    $("last").hidden = !(count && cur >= count - 1);
-    renderNotes();
-  }
-
-  channel.onmessage = function (e) {
-    var m = e.data;
-    if (m.count) count = m.count;
-    if (m.role === "audience") {
-      lastPong = Date.now();
-      // 閲覧者の画面で直接進めたときと、発表者の画面を読み込み直したときは、閲覧者の画面の位置に合わせる
-      if ((m.type === "at" || (m.type === "ready" && adopt)) && m.n !== cur) {
-        if (m.n > cur) timer.startOnce();
-        cur = m.n;
-      }
-      adopt = false;
-    }
-    // 閲覧者の画面の位置を引き継ぐ前に、発表者の画面の位置で上書きしない
-    if (m.type !== "pong" && !adopt) sendGo(m.type === "at");
-    render();
-  };
-  // 読み込みの直後だけ、すでに開いている閲覧者の画面の位置を引き継ぐ
-  var adopt = true;
-  setTimeout(function () { if (adopt) { adopt = false; sendGo(false); } }, 1500);
-  channel.postMessage({ type: "hello" });
-
-  setInterval(function () {
-    channel.postMessage({ type: "ping" });
-    var on = Date.now() - lastPong < 5000;
-    $("link").textContent = on ? "閲覧者の画面とつながっています" : "閲覧者の画面は開いていません";
-    $("link").classList.toggle("on", on);
-  }, 1500);
-
-  $("open").addEventListener("click", function () {
-    window.open("/deck/", "podium-audience", "width=1280,height=720");
-  });
-
-  // ---- 台本 ----
-  function section() { return Math.max(0, Math.min(notes.length - 1, cur + shift)); }
-  function renderNotes() {
-    if (!notes.length) return;
-    var at = section();
-    $("section").textContent = at + 1 + " / " + notes.length;
-    var box = $("notes");
-    Array.prototype.forEach.call(box.children, function (el, i) { el.classList.toggle("cur", i === at); });
-    var el = box.children[at];
-    box.scrollTo({ top: el.offsetTop - box.offsetTop - 8, behavior: "smooth" });
-  }
-  function loadNotes() {
-    fetch("/notes").then(function (r) { return r.ok ? r.text() : ""; }).then(function (text) {
-      notes = text.split(/^---[ \t]*$/m).map(function (s) { return s.trim(); });
-      if (notes.length === 1 && !notes[0]) notes = [];
-      var box = $("notes");
-      box.textContent = "";
-      if (!notes.length) {
-        var empty = document.createElement("div");
-        empty.className = "empty";
-        empty.textContent = "台本はありません";
-        box.appendChild(empty);
-        $("section").textContent = "";
-        return;
-      }
-      notes.forEach(function (s, i) {
-        var el = document.createElement("div");
-        el.className = "note";
-        el.textContent = s;
-        // 節のクリックで、その節を今のスライドの台本にする
-        el.addEventListener("click", function () { shift = i - cur; renderNotes(); });
-        box.appendChild(el);
-      });
-      renderNotes();
-    });
-  }
-  function nudge(d) {
-    var at = Math.max(0, Math.min(notes.length - 1, section() + d));
-    shift = at - cur;
-    renderNotes();
-  }
-  var size = load("notesSize", 22);
-  function setSize(px) {
-    size = Math.max(14, Math.min(48, px));
-    document.documentElement.style.setProperty("--notes-size", size + "px");
-    save("notesSize", size);
-  }
-  setSize(size);
-  $("smaller").addEventListener("click", function () { setSize(size - 2); });
-  $("larger").addEventListener("click", function () { setSize(size + 2); });
-  $("reload").addEventListener("click", loadNotes);
-
   // ---- タイマー ----
   var timer = (function () {
     // base: 止まっている間に数え終えたミリ秒。since: 動き始めた時刻（止まっている間はnull）
@@ -129,14 +25,15 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
       var e = elapsed();
       $("elapsed").textContent = fmt(e);
       $("timer").classList.toggle("running", !!s.since);
-      $("toggle").textContent = s.since ? "一時停止" : e ? "再開" : "開始";
+      $("toggle-icon").setAttribute("href", s.since ? "#i-pause" : "#i-play");
+      // 発表の途中で誤って0に戻さないように、動いている間は戻せない
+      $("reset").disabled = !!s.since || !e;
       var box = $("remain-box");
       if (s.minutes > 0) {
         var left = s.minutes * 60000 - e;
         $("remain").textContent = (left < 0 ? "+" : "") + fmt(left);
         box.classList.toggle("over", left < 0);
         box.classList.toggle("warn", left >= 0 && left < 120000);
-        box.querySelector(".caption").textContent = left < 0 ? "超過" : "残り";
       } else {
         $("remain").textContent = "--:--";
         box.classList.remove("over", "warn");
@@ -163,8 +60,151 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
   $("toggle").addEventListener("click", timer.toggle);
   $("reset").addEventListener("click", timer.reset);
   $("minutes").addEventListener("input", function () { timer.minutes(Number(this.value) || 0); });
+  // 画面で変えた持ち時間が保存されていればそれを使い、無ければ設定の値を使う
+  if (timer.minutes() == null) timer.minutes(config.minutes);
+  $("minutes").value = timer.minutes() || "";
+
+  // ---- スライドの位置 ----
+  var cur = 0, count = null, lastPong = 0;
+  // 台本の節は既定でスライドと同じ番号になる。shiftは台本だけを動かした分のずれ
+  var notes = [], shift = 0, follower = null;
+
+  function sendGo(animate) { channel.postMessage({ type: "go", n: cur, count: count, animate: animate }); }
+  function goto(n, animate) {
+    n = Math.max(0, count ? Math.min(count - 1, n) : n);
+    if (n === cur) return;
+    if (n > cur) timer.startOnce();
+    cur = n;
+    sendGo(animate);
+    render();
+  }
+  function render() {
+    $("position").textContent = cur + 1 + (count ? " / " + count : "");
+    $("last").hidden = !(count && cur >= count - 1);
+    $("prev").disabled = cur === 0;
+    $("forward").disabled = !!count && cur >= count - 1;
+    renderNotes();
+  }
+
+  // 読み込みの直後だけ、すでに開いている閲覧者の画面の位置を引き継ぐ
+  var adopt = true;
+  setTimeout(function () { if (adopt) { adopt = false; sendGo(false); } }, 1500);
+  channel.onmessage = function (e) {
+    var m = e.data;
+    if (m.count) count = m.count;
+    if (m.role === "audience") {
+      lastPong = Date.now();
+      showLink();
+      // 閲覧者の画面で直接進めたときと、発表者の画面を読み込み直したときは、閲覧者の画面の位置に合わせる
+      if ((m.type === "at" || (m.type === "ready" && adopt)) && m.n !== cur) {
+        if (m.n > cur) timer.startOnce();
+        cur = m.n;
+      }
+      adopt = false;
+    }
+    // 閲覧者の画面の位置を引き継ぐ前に、発表者の画面の位置で上書きしない
+    if (m.type !== "pong" && !adopt) sendGo(m.type === "at");
+    render();
+  };
+  channel.postMessage({ type: "hello" });
+
+  function showLink() { $("open").classList.toggle("on", Date.now() - lastPong < 5000); }
+  setInterval(function () {
+    channel.postMessage({ type: "ping" });
+    showLink();
+  }, 1500);
+  $("open").addEventListener("click", function () {
+    window.open("/deck/", "podium-audience", "width=1280,height=720");
+  });
+
+  // ---- 台本 ----
+  function section() { return Math.max(0, Math.min(notes.length - 1, cur + shift)); }
+  function renderNotes() {
+    if (!notes.length) return;
+    var at = section();
+    $("section").textContent = at + 1 + " / " + notes.length;
+    var box = $("notes");
+    Array.prototype.forEach.call(box.children, function (el, i) { el.classList.toggle("cur", i === at); });
+    var el = box.children[at];
+    box.scrollTo({ top: el.offsetTop - box.offsetTop - 8, behavior: "smooth" });
+    // 手で動かした節に、話した内容の照合の位置を合わせる
+    if (follower.section() !== at) follower.seek(at);
+  }
+  function setSection(at) {
+    shift = Math.max(0, Math.min(notes.length - 1, at)) - cur;
+    renderNotes();
+  }
+  function loadNotes() {
+    fetch("/notes").then(function (r) { return r.ok ? r.text() : ""; }).then(function (text) {
+      notes = text.split(/^---[ \t]*$/m).map(function (s) { return s.trim(); });
+      if (notes.length === 1 && !notes[0]) notes = [];
+      follower = createFollower(notes);
+      var box = $("notes");
+      box.textContent = "";
+      $("section").textContent = "";
+      notes.forEach(function (s, i) {
+        var el = document.createElement("div");
+        el.className = "note";
+        el.textContent = s;
+        // 節のクリックで、その節を今のスライドの台本にする
+        el.addEventListener("click", function () { setSection(i); });
+        box.appendChild(el);
+      });
+      renderNotes();
+    });
+  }
+  var size = load("notesSize", 22);
+  function setSize(px) {
+    size = Math.max(14, Math.min(48, px));
+    document.documentElement.style.setProperty("--notes-size", size + "px");
+    save("notesSize", size);
+  }
+  setSize(size);
+  $("smaller").addEventListener("click", function () { setSize(size - 2); });
+  $("larger").addEventListener("click", function () { setSize(size + 2); });
+  $("reload").addEventListener("click", loadNotes);
+
+  // ---- 話した内容に合わせて台本を進める（試験的な機能） ----
+  var Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  var listening = false, recognition = null;
+  function setListening(on) {
+    listening = on;
+    $("mic").setAttribute("aria-pressed", String(on));
+    if (!on) $("heard").textContent = "";
+    if (on) recognition.start(); else recognition.stop();
+  }
+  if (!Recognition) $("mic").disabled = true;
+  else {
+    recognition = new Recognition();
+    recognition.lang = "ja-JP";
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.onresult = function (e) {
+      // 直近の聞き取りだけを使う。確定した文と途中の文をつなげる
+      var text = "";
+      for (var i = Math.max(0, e.results.length - 2); i < e.results.length; i++) text += e.results[i][0].transcript;
+      $("heard").textContent = text;
+      if (!notes.length) return;
+      var at = follower.hear(text);
+      if (at > section()) setSection(at);
+    };
+    // 無音が続くと認識が終わるので、オンの間は始め直す
+    recognition.onend = function () { if (listening) recognition.start(); };
+    recognition.onerror = function (e) {
+      if (e.error === "not-allowed" || e.error === "service-not-allowed" || e.error === "audio-capture") setListening(false);
+    };
+    $("mic").addEventListener("click", function () { setListening(!listening); });
+  }
 
   // ---- 操作 ----
+  $("prev").addEventListener("click", function () { goto(cur - 1, true); });
+  $("forward").addEventListener("click", function () { goto(cur + 1, true); });
+  // スライドのクリックは閲覧者の画面と同じにする。左3割で戻り、それ以外で進む
+  $("stage").addEventListener("click", function (e) {
+    var r = this.getBoundingClientRect();
+    goto(cur + (e.clientX - r.left < r.width * 0.3 ? -1 : 1), true);
+  });
+  $("upnext").addEventListener("click", function () { goto(cur + 1, true); });
   document.addEventListener("keydown", function (e) {
     if (e.metaKey || e.ctrlKey || e.altKey || e.target.tagName === "INPUT") return;
     switch (e.key) {
@@ -172,21 +212,21 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
       case "ArrowLeft": case "PageUp": case "Backspace": goto(cur - 1, true); break;
       case "Home": goto(0, false); break;
       case "End": if (count) goto(count - 1, false); break;
-      case "ArrowDown": nudge(1); break;
-      case "ArrowUp": nudge(-1); break;
+      case "ArrowDown": setSection(section() + 1); break;
+      case "ArrowUp": setSection(section() - 1); break;
       case "t": case "T": timer.toggle(); break;
       default: return;
     }
     e.preventDefault();
   });
   // ボタンにフォーカスが残るとSpaceでボタンが押されるので、押した後にフォーカスを外す
-  document.addEventListener("click", function (e) { if (e.target.tagName === "BUTTON") e.target.blur(); });
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("button");
+    if (b) b.blur();
+  });
 
   $("title").textContent = config.title;
   document.title = config.title + " - 発表者の画面";
-  // 画面で変えた持ち時間が保存されていればそれを使い、無ければ設定の値を使う
-  if (timer.minutes() == null) timer.minutes(config.minutes);
-  $("minutes").value = timer.minutes() || "";
   loadNotes();
   render();
 });

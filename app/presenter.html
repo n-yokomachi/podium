@@ -7,68 +7,75 @@
 <link rel="stylesheet" href="/app/presenter.css">
 </head>
 <body>
+<svg style="position:absolute;width:0;height:0" aria-hidden="true">
+  <symbol id="i-screen" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1"/><path d="M8 20h8M12 16v4"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+  <symbol id="i-upnext" viewBox="0 0 24 24"><path d="M5 5l8 7-8 7zM18 5v14"/></symbol>
+  <symbol id="i-end" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"/></symbol>
+  <symbol id="i-stopwatch" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.5 2M9.5 2.5h5M12 2.5V6"/></symbol>
+  <symbol id="i-hourglass" viewBox="0 0 24 24"><path d="M6 3h12M6 21h12M7 3c0 5 5 6 5 9s-5 4-5 9M17 3c0 5-5 6-5 9s5 4 5 9"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5l12 7.5-12 7.5z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+  <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.6-5.9M4 4v5h5"/></symbol>
+  <symbol id="i-reload" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v5h-5"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></symbol>
+</svg>
+
 <header>
   <h1 id="title"></h1>
-  <div class="audience">
-    <span id="link" class="link">閲覧者の画面は開いていません</span>
-    <button id="open" type="button">閲覧者の画面を開く</button>
-  </div>
+  <button id="open" class="icon" type="button" title="閲覧者の画面を開く" aria-label="閲覧者の画面を開く">
+    <svg><use href="#i-screen"/></svg><span class="dot"></span>
+  </button>
 </header>
 
 <main>
   <section class="left">
-    <div class="label"><span>今のスライド</span><span id="position" class="num"></span></div>
-    <div class="screen"><iframe id="current" src="/deck/?podium=preview" tabindex="-1"></iframe></div>
+    <div class="screen" id="stage">
+      <iframe id="current" src="/deck/?podium=preview" tabindex="-1"></iframe>
+    </div>
+    <div class="nav">
+      <button id="prev" class="icon" type="button" title="戻る（←）" aria-label="戻る"><svg><use href="#i-prev"/></svg></button>
+      <span id="position" class="num"></span>
+      <button id="forward" class="icon" type="button" title="進む（→ / Space）" aria-label="進む"><svg><use href="#i-next"/></svg></button>
+    </div>
 
     <div class="timer" id="timer">
-      <div class="clockface">
-        <div class="caption">経過</div>
-        <div id="elapsed" class="big num">00:00</div>
-      </div>
-      <div class="clockface" id="remain-box">
-        <div class="caption">残り</div>
-        <div id="remain" class="big num">--:--</div>
-      </div>
+      <div class="face" title="経過"><svg><use href="#i-stopwatch"/></svg><span id="elapsed" class="big num">00:00</span></div>
+      <div class="face" id="remain-box" title="残り"><svg><use href="#i-hourglass"/></svg><span id="remain" class="big num">--:--</span></div>
       <div class="side">
         <div class="row">
-          <span class="caption">持ち時間</span>
-          <input id="minutes" type="number" min="0" max="999" step="1" inputmode="numeric">
-          <span class="caption">分</span>
+          <button id="toggle" class="icon" type="button" title="タイマーの開始と一時停止（T）" aria-label="タイマーの開始と一時停止"><svg><use id="toggle-icon" href="#i-play"/></svg></button>
+          <button id="reset" class="icon" type="button" title="タイマーを0に戻す" aria-label="タイマーを0に戻す"><svg><use href="#i-reset"/></svg></button>
         </div>
-        <div class="row">
-          <button id="toggle" type="button">開始</button>
-          <button id="reset" type="button">リセット</button>
-        </div>
-        <div class="caption">今の時刻 <span id="clock" class="num"></span></div>
+        <label class="row" title="持ち時間（分）"><svg><use href="#i-hourglass"/></svg><input id="minutes" type="number" min="0" max="999" step="1" inputmode="numeric" aria-label="持ち時間（分）"><span class="unit">分</span></label>
+        <div class="row" title="今の時刻"><svg><use href="#i-clock"/></svg><span id="clock" class="num"></span></div>
       </div>
     </div>
   </section>
 
   <section class="right">
-    <div class="label"><span>次のスライド</span></div>
-    <div class="screen small">
+    <div class="screen small" id="upnext" title="次のスライド">
       <iframe id="next" src="/deck/?podium=next" tabindex="-1"></iframe>
-      <div id="last" class="last" hidden>最後のスライドです</div>
+      <div id="last" class="last" hidden><svg><use href="#i-end"/></svg></div>
+      <span class="badge"><svg><use href="#i-upnext"/></svg></span>
     </div>
 
-    <div class="label">
-      <span>台本 <span id="section" class="num"></span></span>
+    <div class="notes-bar">
+      <span id="section" class="num"></span>
+      <span id="heard" class="heard"></span>
       <span class="tools">
-        <button id="smaller" type="button" aria-label="文字を小さくする">A−</button>
-        <button id="larger" type="button" aria-label="文字を大きくする">A＋</button>
-        <button id="reload" type="button">読み込み直す</button>
+        <button id="mic" class="icon" type="button" title="話した内容に合わせて台本を進める（試験的な機能）" aria-label="話した内容に合わせて台本を進める" aria-pressed="false"><svg><use href="#i-mic"/></svg></button>
+        <button id="smaller" class="icon text" type="button" title="文字を小さくする" aria-label="文字を小さくする">A−</button>
+        <button id="larger" class="icon text" type="button" title="文字を大きくする" aria-label="文字を大きくする">A＋</button>
+        <button id="reload" class="icon" type="button" title="台本を読み込み直す" aria-label="台本を読み込み直す"><svg><use href="#i-reload"/></svg></button>
       </span>
     </div>
     <div id="notes" class="notes"></div>
   </section>
 </main>
-
-<footer>
-  <span><kbd>→</kbd><kbd>Space</kbd> 進む</span>
-  <span><kbd>←</kbd> 戻る</span>
-  <span><kbd>↑</kbd><kbd>↓</kbd> 台本だけ動かす</span>
-  <span><kbd>T</kbd> タイマーの開始と一時停止</span>
-</footer>
+<script src="/app/follow.js"></script>
 <script src="/app/presenter.js"></script>
 </body>
 </html>
