@@ -182,7 +182,7 @@
     f.pageEls = f.pages.map(function (i) {
       var p = document.createElement('div');
       p.className = 'page';
-      p.innerHTML = PAGES[i].svg;
+      p.innerHTML = PAGES[i].html || PAGES[i].svg;
       d.appendChild(p);
       return p;
     });
@@ -194,6 +194,8 @@
     world.appendChild(d);
     f.el = d;
     f.step = 0;
+    // 差し込んだページ（htmlを持つページ）は、表示と台本の位置に合わせて自分で動く
+    f.own = PAGES[f.pages[0]].html ? PAGES[f.pages[0]] : null;
     if (f.timeline) { TIMELINE.init(f.pageEls[0], f.timeline); TIMELINE.apply(f.pageEls[0], 0, false); }
     else f.pageEls[0].classList.add('on');
     f.pageEls.forEach(decorate);
@@ -327,12 +329,22 @@
   var cur = -1, overview = false;
   // 発表者の画面と同期するための入り口。podiumのapp/deck.jsが使う
   window.podiumDeck = { count: seq.length, index: function () { return cur; }, go: function (n, animate) { show(n, animate); }, onchange: null };
+  // 台本の位置を、表示している差し込んだページへ渡す
+  var tools = { punch: punch };
+  window.podiumDeck.onnotes = function (m) {
+    var f = cur >= 0 && frames[seq[cur].f];
+    if (f && f.own && f.own.notes && f.el.classList.contains('cur')) f.own.notes(f.pageEls[0], m, tools);
+    lastNotes = m;
+  };
+  var lastNotes = null;
   function show(n, animate) {
     n = Math.max(0, Math.min(seq.length - 1, n));
     if (n === cur && !overview) return;
     endFlight();
     var from = seq[cur], to = seq[n], f = frames[to.f];
     var same = from && from.f === to.f && !overview;
+    var old = from && frames[from.f];
+    if (old && old !== f && old.own && old.own.leave) old.own.leave(old.pageEls[0]);
     var wasOverview = overview;
     overview = false;
     viewport.classList.remove('overview');
@@ -350,6 +362,8 @@
       viewport.classList.remove('flying', 'dim');
       viewport.classList.add('rest');
       if (intro) setStep(f, 0, true);
+      if (f.own && f.own.enter) f.own.enter(f.pageEls[0], !!animate, tools);
+      if (f.own && f.own.notes && lastNotes) f.own.notes(f.pageEls[0], lastNotes, tools);
     }
     if (animate) {
       var far = !wasOverview && from && frames[from.f].chapter !== f.chapter;

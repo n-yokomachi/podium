@@ -1,6 +1,6 @@
 """CanvaのPDFから、カメラが移動するスライドのHTMLを作る。
 
-使い方: python3 build.py <PDF> <出力先のフォルダ> [--chapters 1,6,13] [--timeline 2,3,4] [--title 題名]
+使い方: python3 build.py <PDF> <出力先のフォルダ> [--chapters 1,6,13] [--timeline 2,3,4] [--title 題名] [--insert 4:フォルダ]
 pdftocairoとpdftoppm（poppler）が要る。出力先にindex.html、timeline.js、pages/、thumbs/を書く。
 
 - 各ページはPDFのベクターのまま使う。前のページに無い要素にclass="new"を付け、
@@ -9,6 +9,7 @@ pdftocairoとpdftoppm（poppler）が要る。出力先にindex.html、timeline.
 - 登壇の履歴のページ（--timeline）だけは組み直す。左側の自己紹介だけの1枚と、履歴だけの1枚に分ける。
   文字と画像はPDFの要素をそのまま使い、履歴の配置と線と点はtimeline.jsが決める。
 - --chaptersは章の最初のページ番号である。章ごとにスライドをまとめて配置する。
+- --insert ページ番号:フォルダ は、HTMLで書いたページをそのPDFのページの後ろに差し込む。フォルダのpage.jsを読み込む。
 """
 import argparse, hashlib, html, json, re, shutil, subprocess, tempfile
 import xml.etree.ElementTree as ET
@@ -267,8 +268,15 @@ def main(pdf, dest, title):
     subprocess.run(["pdftoppm", "-jpeg", "-jpegopt", "quality=88", "-r", "64", pdf, str(thumbs / "p")], check=True)
     for f in thumbs.glob("p-*.jpg"):
         f.rename(thumbs / f"p{int(f.stem.split('-')[1]):02d}.jpg")
-    files = sorted(f.name for f in out.glob("p*.js"))
-    (out / "index.js").write_text("".join(f'document.write(\'<script src="pages/{f}"><\\/script>\');\n' for f in files))
+    files = [(int(f.name[1:3]), f"pages/{f.name}") for f in sorted(out.glob("p*.js"))]
+    # 差し込むページは、フォルダごとextra/へコピーして、指定したページの後ろで読み込む
+    for after, src in INSERT:
+        to = dest / "extra" / src.name
+        shutil.rmtree(to, ignore_errors=True)
+        shutil.copytree(src, to)
+        at = max((i + 1 for i, (p, _) in enumerate(files) if p <= after), default=0)
+        files.insert(at, (after, f"extra/{src.name}/page.js"))
+    (out / "index.js").write_text("".join(f'document.write(\'<script src="{f}"><\\/script>\');\n' for _, f in files))
     print("pages:", n)
 
 
@@ -283,6 +291,8 @@ if __name__ == "__main__":
     ap.add_argument("--chapters", type=pages, default=(1,))
     ap.add_argument("--timeline", type=pages, default=())
     ap.add_argument("--title")
+    ap.add_argument("--insert", action="append", default=[], metavar="ページ番号:フォルダ")
     a = ap.parse_args()
     CHAPTERS, TIMELINE = a.chapters, a.timeline
+    INSERT = [(int(v.split(":", 1)[0]), Path(v.split(":", 1)[1]).expanduser().resolve()) for v in a.insert]
     main(a.pdf, a.dest, a.title or Path(a.pdf).stem)

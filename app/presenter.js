@@ -114,6 +114,8 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
   channel.onmessage = function (e) {
     var m = e.data;
     if (m.count) count = m.count;
+    // 読み込み直したスライドに台本の位置を知らせ直す
+    if (m.type === "ready") toldDeck = "";
     if (m.role === "audience") {
       lastPong = Date.now();
       showLink();
@@ -208,6 +210,19 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
       el._said.textContent = blocks[i].text.slice(0, n);
       el._rest.textContent = blocks[i].text.slice(n);
     });
+    if (blocks.length) tellDeck(p.block === block ? p.chars : 0);
+  }
+  // スライドに今の台本の位置を知らせる。スライドは台本に合わせた動きに使える。
+  // partは節の中で何番目のブロックか、saidは今のブロックの話し終えた文字数
+  var toldDeck = "";
+  function tellDeck(said) {
+    var b = blocks[block];
+    var m = { type: "notes", part: block - first[b.section], text: b.text, said: said,
+      prev: block ? blocks[block - 1].text : "", next: block + 1 < blocks.length ? blocks[block + 1].text : "" };
+    var key = JSON.stringify(m);
+    if (key === toldDeck) return;
+    toldDeck = key;
+    channel.postMessage(m);
   }
   // ブロックbを今の位置にする。syncのときは、そのブロックの節に対応するスライドへ移る。
   // スライドが節より少なくて移れない分だけがずれとして残る

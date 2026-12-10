@@ -1,5 +1,5 @@
 // スライドのHTMLに差し込むスクリプト。発表者の画面の指示でスライドを動かし、今の位置を知らせる。
-// スライドがwindow.podiumDeck（count、index()、go(n, animate)、onchange）を用意していればそれを使う。
+// スライドがwindow.podiumDeck（count、index()、go(n, animate)、onchange、onnotes）を用意していればそれを使う。
 // 無ければ「#番号」のハッシュで動かす。
 (function () {
   if (!("BroadcastChannel" in window)) return;
@@ -33,6 +33,8 @@
     } else if (m.type === "hello") tell("ready");
     // 設定でスライドが差し替わったときに読み込み直す
     else if (m.type === "reload") location.reload();
+    // 台本の位置。次のスライドの表示は今の台本と対応しないので渡さない
+    else if (m.type === "notes" && role !== "next" && deck && deck.onnotes) deck.onnotes(m);
     else if (m.type === "ping" && role === "audience") tell("pong");
   };
   // 閲覧者の画面で直接スライドを進めたときも、発表者の画面が追従できるように知らせる
