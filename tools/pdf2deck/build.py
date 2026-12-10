@@ -8,7 +8,8 @@ pdftocairoとpdftoppm（poppler）が要る。出力先にindex.html、timeline.
 - thumbs/pNN.jpgはカメラが移動している間と全体を見せる間に出す画像である。
 - 登壇の履歴のページ（--timeline）だけは組み直す。左側の自己紹介だけの1枚と、履歴だけの1枚に分ける。
   文字と画像はPDFの要素をそのまま使い、履歴の配置と線と点はtimeline.jsが決める。
-- --chaptersは章の最初のページ番号である。章ごとにスライドをまとめて配置する。
+- --chaptersは章の最初のページ番号である。章ごとにスライドをまとめて、話の順に左から右へ配置する。
+- --kindsは章ごとの並べ方（row、column、ring）、--namesは章の名前である。どちらも章の順にカンマで区切る。
 - --insert ページ番号:フォルダ は、HTMLで書いたページをそのPDFのページの後ろに差し込む。フォルダのpage.jsを読み込む。
 """
 import argparse, hashlib, html, json, re, shutil, subprocess, tempfile
@@ -209,7 +210,7 @@ def timeline(pdf, tmp, bg):
 def main(pdf, dest, title):
     here = Path(__file__).parent
     dest.mkdir(parents=True, exist_ok=True)
-    (dest / "index.html").write_text((here / "index.html").read_text().replace("{{TITLE}}", html.escape(title)))
+    (dest / "index.html").write_text((here / "index.html").read_text().replace("{{TITLE}}", html.escape(title)).replace("{{LAYOUT}}", json.dumps(LAYOUT, ensure_ascii=False)))
     shutil.copy(here / "timeline.js", dest / "timeline.js")
     out = dest / "pages"
     out.mkdir(exist_ok=True)
@@ -291,8 +292,11 @@ if __name__ == "__main__":
     ap.add_argument("--chapters", type=pages, default=(1,))
     ap.add_argument("--timeline", type=pages, default=())
     ap.add_argument("--title")
+    ap.add_argument("--kinds", default="")
+    ap.add_argument("--names", default="")
     ap.add_argument("--insert", action="append", default=[], metavar="ページ番号:フォルダ")
     a = ap.parse_args()
     CHAPTERS, TIMELINE = a.chapters, a.timeline
+    LAYOUT = {"kinds": [v for v in a.kinds.split(",") if v], "names": [v for v in a.names.split(",") if v]}
     INSERT = [(int(v.split(":", 1)[0]), Path(v.split(":", 1)[1]).expanduser().resolve()) for v in a.insert]
     main(a.pdf, a.dest, a.title or Path(a.pdf).stem)

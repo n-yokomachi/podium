@@ -177,15 +177,17 @@ window.podiumDeck = {
 
 ## PDFからスライドを作る
 
-`tools/pdf2deck`は、CanvaからエクスポートしたPDFをカメラが移動するスライドのHTMLにする。popplerの`pdftocairo`と`pdftoppm`が要る。
+`tools/pdf2deck`は、CanvaからエクスポートしたPDFをカメラが移動するスライドのHTMLにする。スライドは1枚の大きなキャンバスに話の順で並び、章の間には道筋と章の名前を描く。章をまたぐ移動ではキャンバス全体が見えるまでカメラが引く。popplerの`pdftocairo`と`pdftoppm`が要る。
 
 ```sh
-python3 tools/pdf2deck/build.py <PDF> decks/<名前>/build --chapters 1,6,13 --timeline 2,3,4
+python3 tools/pdf2deck/build.py <PDF> decks/<名前>/build --chapters 1,6,13 --kinds row,column,ring --names 導入,構成,手順 --timeline 2,3,4
 ```
 
 | 引数 | 内容 |
 |---|---|
-| `--chapters` | 章の最初のページ番号。章ごとにスライドをまとめて配置し、章をまたぐ移動で全体を見せる |
+| `--chapters` | 章の最初のページ番号。章ごとにスライドをまとめて、左から右へ話の順に2段で配置する |
+| `--kinds` | 章ごとの並べ方。章の順にカンマで区切る。`row`は左から右へ時間の順に並べる。`column`は下へ掘り下げる順に並べる。`ring`は最初の1枚を入口、最後の1枚を出口にして、残りを繰り返しの輪に並べる。省略した章は`row`になる |
+| `--names` | キャンバスに描く章の名前。章の順にカンマで区切る |
 | `--timeline` | 登壇の履歴のページ。横幅いっぱいの時間軸に組み直す。無ければ省略する |
 | `--title` | HTMLの題名。省略するとPDFのファイル名を使う |
 | `--insert` | `ページ番号:フォルダ`の形で書く。HTMLで書いたページをそのPDFのページの後ろに差し込む。繰り返し指定できる |
@@ -198,6 +200,7 @@ python3 tools/pdf2deck/build.py <PDF> decks/<名前>/build --chapters 1,6,13 --t
 PAGES.push({
   chapter: 0,                    // 入れる章（0始まり）
   live: true,
+  whole: false,                  // trueにすると、スライドの枠を作らずにキャンバス全体を見せて、HTMLを画面に重ねる
   html: '<div>...</div>',        // 1440×810の枠に入れるHTML
   enter: function (page, animate, tools) {}, // このページに着いたときに呼ばれる
   notes: function (page, m, tools) {},       // 台本の位置が変わったときに呼ばれる。mはonnotesと同じ
@@ -205,5 +208,5 @@ PAGES.push({
 });
 ```
 
-`page`はページの要素である。`animate`は移動のアニメーションの有無で、次のスライドの表示では`false`になる。`tools.punch(量, 揺らすか)`でカメラを一瞬寄せられる。差し込んだページは台本の1つの節に対応する。
+`page`はページの要素である。`animate`は移動のアニメーションの有無で、次のスライドの表示では`false`になる。`tools`でカメラを動かせる。`punch(量, 揺らすか)`は一瞬寄せる。`fly(位置, 終わったときの関数)`は`{x, y, a, k}`の位置へ移す。`whole()`はキャンバス全体が見える位置、`frames()`は各スライドの位置を返す。`cam(位置)`はカメラをその場で置き換える。`dim(真偽)`はスライドを暗くする。差し込んだページは台本の1つの節に対応する。
 
