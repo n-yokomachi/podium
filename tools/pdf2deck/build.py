@@ -1,6 +1,6 @@
 """CanvaのPDFから、カメラが移動するスライドのHTMLを作る。
 
-使い方: python3 build.py <PDF> <出力先のフォルダ> [--chapters 1,6,13] [--timeline 2,3,4] [--title 題名] [--insert 4:フォルダ]
+使い方: python3 build.py <PDF> <出力先のフォルダ> [--chapters 1,6,13] [--timeline 2,3,4] [--layout 設定.json] [--title 題名] [--insert 4:フォルダ]
 pdftocairoとpdftoppm（poppler）が要る。出力先にindex.html、timeline.js、pages/、thumbs/を書く。
 
 - 各ページはPDFのベクターのまま使う。前のページに無い要素にclass="new"を付け、
@@ -8,8 +8,8 @@ pdftocairoとpdftoppm（poppler）が要る。出力先にindex.html、timeline.
 - thumbs/pNN.jpgはカメラが移動している間と全体を見せる間に出す画像である。
 - 登壇の履歴のページ（--timeline）だけは組み直す。左側の自己紹介だけの1枚と、履歴だけの1枚に分ける。
   文字と画像はPDFの要素をそのまま使い、履歴の配置と線と点はtimeline.jsが決める。
-- --chaptersは章の最初のページ番号である。章ごとにスライドを円にまとめて、話の順に時計回りで配置する。
-- --kindsは章ごとの並べ方（arc、row、hubN、ring）、--namesは章の名前、--sizesは章の大きさである。どれも章の順にカンマで区切る。
+- --chaptersは章の最初のページ番号である。章をまたぐ移動では、キャンバス全体が見えるまでカメラが引く。
+- --layoutは配置と動きの設定のJSONである。書き方はREADMEにある。
 - --insert ページ番号:フォルダ は、HTMLで書いたページをそのPDFのページの後ろに差し込む。フォルダのpage.jsを読み込む。
 """
 import argparse, hashlib, html, json, re, shutil, subprocess, tempfile
@@ -219,6 +219,16 @@ def main(pdf, dest, title):
     tmp = Path(tempfile.mkdtemp())
     n = int(re.search(r"Pages:\s+(\d+)", subprocess.run(["pdfinfo", pdf], capture_output=True, text=True, check=True).stdout).group(1))
     prev_full, prev_shape = set(), set()
+    seen, pending = {}, []
+
+    def flush(next_full, next_shape):
+        while pending:
+            path, head, root, marks = pending.pop()
+            for g, a, b in marks:
+                if a not in next_full and b not in next_shape:
+                    g.set("class", g.get("class") + " gone")
+            path.write_text(f"PAGES.push({{{head},svg:{json.dumps(ET.tostring(root, encoding='unicode'), ensure_ascii=False)}}});\n")
+
     for p in range(1, n + 1):
         f = tmp / f"{p}.svg"
         chapter = sum(1 for c in CHAPTERS if c <= p) - 1
@@ -233,6 +243,7 @@ def main(pdf, dest, title):
                 s, cfg = timeline(pdf, tmp, bg)
                 (out / f"{first}b.js").write_text(f"PAGES.push({{pdf:{TIMELINE[0]},chapter:{chapter},timeline:{json.dumps(cfg)},svg:{json.dumps(s, ensure_ascii=False)}}});\n")
                 print(TIMELINE, "profile + timeline", cfg)
+            flush(set(), set())
             prev_full, prev_shape = set(), set()
             continue
         # 背景の下にある白い四角は、傾けたときに縁へにじむので背景と同じ色にする
@@ -242,8 +253,17 @@ def main(pdf, dest, title):
         items = [c for c in root if c.tag != f"{{{SVG}}}defs"]
         full = [sig(c) for c in items]
         shape = [sig(c, drop_fill=True) for c in items]
+        # 前に出たページと同じ内容のページは、枠を作らず元の枠へ戻る移動にする
+        same = seen.get(tuple(full))
+        if same:
+            flush(set(), set())
+            (out / f"p{p:02d}.js").write_text(f"PAGES.push({{pdf:{p},chapter:{chapter},dup:{same}}});\n")
+            print(p, "same as", same)
+            prev_full, prev_shape = set(full), set(shape)
+            continue
+        seen[tuple(full)] = p
         prefix_ids(root, f"p{p}-")
-        new = 0
+        new, wraps = 0, []
         for c, a, b in zip(items, full, shape):
             i = list(root).index(c)
             g = ET.Element(f"{{{SVG}}}g")
@@ -254,14 +274,19 @@ def main(pdf, dest, title):
             root.remove(c)
             g.append(c)
             root.insert(i, g)
-        cont = len(items) - new > 0.25 * len(items)
+            wraps.append(g)
+        stacked = next((r for r in STACK if r[0] <= p <= r[1]), None)
+        cont = p > stacked[0] if stacked else len(items) - new > 0.25 * len(items)
+        # 前のページを書き出す。このページに無い要素には、消える動きを付けるための印を付ける
+        flush(set(full), set(shape))
         prev_full, prev_shape = set(full), set(shape)
         root.set("width", "100%")
         root.set("height", "100%")
         root.set("viewBox", "0 0 1440 810")
-        s = ET.tostring(root, encoding="unicode")
-        (out / f"p{p:02d}.js").write_text(f"PAGES.push({{pdf:{p},chapter:{chapter},cont:{json.dumps(cont)},svg:{json.dumps(s, ensure_ascii=False)}}});\n")
+        flags = f"cont:{json.dumps(cont)}" + (",track:true" if stacked else "") + (",whole:true" if p in WHOLE else "")
+        pending.append((out / f"p{p:02d}.js", f"pdf:{p},chapter:{chapter},{flags}", root, list(zip(wraps, full, shape))))
         print(p, len(items), "new", new, "cont" if cont else "")
+    flush(set(), set())
     thumbs = out.parent / "thumbs"
     thumbs.mkdir(exist_ok=True)
     for f in thumbs.glob("p*.jpg"):
@@ -292,13 +317,12 @@ if __name__ == "__main__":
     ap.add_argument("--chapters", type=pages, default=(1,))
     ap.add_argument("--timeline", type=pages, default=())
     ap.add_argument("--title")
-    ap.add_argument("--kinds", default="")
-    ap.add_argument("--names", default="")
-    ap.add_argument("--sizes", default="")
+    ap.add_argument("--layout", type=Path)
     ap.add_argument("--insert", action="append", default=[], metavar="ページ番号:フォルダ")
     a = ap.parse_args()
     CHAPTERS, TIMELINE = a.chapters, a.timeline
-    LAYOUT = {"kinds": [v for v in a.kinds.split(",") if v], "names": [v for v in a.names.split(",") if v],
-              "sizes": [float(v) for v in a.sizes.split(",") if v]}
+    LAYOUT = json.loads(a.layout.read_text()) if a.layout else {}
+    STACK = [tuple(r) for r in LAYOUT.get("stack", [])]
+    WHOLE = set(LAYOUT.get("whole", []))
     INSERT = [(int(v.split(":", 1)[0]), Path(v.split(":", 1)[1]).expanduser().resolve()) for v in a.insert]
     main(a.pdf, a.dest, a.title or Path(a.pdf).stem)

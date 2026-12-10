@@ -21,17 +21,22 @@
   .frame.cur .page.on, .frame.live .page { visibility: visible; }
   #viewport.flying .frame:not(.live) .page { visibility: hidden; }
   #viewport.overview .frame { cursor: pointer; }
-  /* キャンバスに描く道筋と章の名前 */
+  /* 関係のあるスライドを結ぶ線 */
   .routes { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; }
-  .route { fill: none; stroke: #3a4963; stroke-width: 36; stroke-linecap: round; stroke-dasharray: 130 150; }
-  .route.outer { stroke: #1f6f66; stroke-width: 40; stroke-dasharray: 60 190; }
-  .group { fill: rgba(94, 234, 212, .035); stroke: #2a3547; stroke-width: 22; }
-  .route.loop { stroke: #2bb3a3; stroke-width: 54; }
-  .route.far { stroke-width: 22; stroke-dasharray: 4 140; }
-  #viewport.flying .route { animation: route 1.3s linear infinite; }
-  .chapter { font: 700 320px Menlo, monospace; fill: #5b6b86; }
-  .chapter .no { fill: #5eead4; }
-  @keyframes route { to { stroke-dashoffset: -280; } }
+  .route { fill: none; stroke: #3a4963; stroke-width: 14; stroke-linecap: round; stroke-dasharray: 2 46; }
+  /* スライドからスライドへ飛ぶ箱 */
+  .ghost { position: absolute; left: 0; top: 0; box-sizing: border-box; border-style: solid; background: rgba(94, 234, 212, .1); pointer-events: none; z-index: 5; }
+  /* 上の進み具合の表示を残して内容を入れ替えるページ */
+  .frame.cur .page.leave { visibility: visible; }
+  .page.leave .el, .page.leave .ripple, .page.leave .prog { visibility: hidden; }
+  .page.leave .el.gone { visibility: visible; animation: el-away .38s ease-in both; }
+  .page.anim.track .el.new { animation: el-rise .62s cubic-bezier(.2, .9, .3, 1.08) both; animation-delay: calc(.22s + var(--d, 0s)); transform-origin: var(--dot); }
+  @keyframes el-away { to { opacity: 0; transform: translateY(-26px); } }
+  @keyframes el-rise { from { opacity: 0; transform: scale(.25); } }
+  .prog-line { stroke: #5eead4; stroke-width: 3; stroke-linecap: round; filter: drop-shadow(0 0 6px rgba(94, 234, 212, .6)); }
+  .prog-line.grow { stroke-dasharray: 1; stroke-dashoffset: 1; animation: prog .55s cubic-bezier(.4, 0, .2, 1) forwards; }
+  .prog-dot { fill: #3fa798; }
+  @keyframes prog { to { stroke-dashoffset: 0; } }
   /* キャンバス全体を見せるページ。中身はカメラと一緒に動かさず画面に重ねる */
   #overlay { position: fixed; left: 50%; top: 50%; width: 1440px; height: 810px; pointer-events: none; }
   .stop { position: absolute; inset: 0; visibility: hidden; }
@@ -105,131 +110,88 @@
   var W = 1440, H = 810, GAP = 260, AREA = W * H;
   var viewport = document.getElementById('viewport'), world = document.getElementById('world');
 
-  // 続きのページ（cont）は前のページと同じ枠に重ねる。枠がキャンバス上の1か所になる
-  var frames = [];
+  // 続きのページ（cont）は前のページと同じ枠に重ねる。枠がキャンバス上の1か所になる。
+  // 前に出たページと同じ内容のページ（dup）は、枠を作らず元の枠へ戻る
+  var frames = [], seq = [];
   PAGES.forEach(function (p, i) {
     var last = frames[frames.length - 1];
-    if (p.cont && last && !last.timeline) last.pages.push(i);
-    else frames.push({ pages: [i], chapter: p.chapter, timeline: p.timeline || null, live: !!(p.timeline || p.live), stop: !!p.whole });
+    if (p.dup) {
+      frames.some(function (g, gi) {
+        var at = g.timeline || g.stop ? -1 : g.pages.map(function (q) { return PAGES[q].pdf; }).indexOf(p.dup);
+        if (at >= 0) seq.push({ f: gi, s: at });
+        return at >= 0;
+      });
+      return;
+    }
+    if (p.cont && last && !last.timeline && !last.stop) {
+      last.pages.push(i);
+      seq.push({ f: frames.length - 1, s: last.pages.length - 1 });
+      return;
+    }
+    frames.push({ pages: [i], key: p.html ? null : p.pdf + (p.timeline ? 'b' : ''), chapter: p.chapter, timeline: p.timeline || null,
+      live: !!(p.timeline || p.live), stop: !!p.whole, track: !!p.track });
+    for (var s = 0; s < (p.timeline ? p.timeline.stops.length : 1); s++) seq.push({ f: frames.length - 1, s: s });
   });
-  var seq = [];
   frames.forEach(function (f, fi) {
     f.steps = f.timeline ? f.timeline.stops.length : f.pages.length;
-    f.first = seq.length;
-    for (var s = 0; s < f.steps; s++) seq.push({ f: fi, s: s });
+    f.first = seq.findIndex(function (q) { return q.f === fi; });
   });
 
-  // スライドの配置に意味を持たせる。章は円のまとまりにして、円の大きさで重みを表す。
-  // 章の円は大きな楕円の上に、話の順に時計回りで並べる。章の中は種類で並べ方を変える。
-  // arc: 時間の順に扇の形。row: 左から右へ直線。hubN: N番目を中心の1枚として大きく、残りを補足として小さく周りに付ける。
-  // ring: 繰り返しを内側の円に並べ、最初の1枚（入口）と最後の1枚（出口）を外側の円に付ける
-  var KINDS = LAYOUT.kinds || [], NAMES = LAYOUT.names || [], SIZES = LAYOUT.sizes || [];
-  var WOBBLE = [1.5, -2, 2, -1.5, 1], STEP = W + GAP;
-  var chapters = [];
-  frames.forEach(function (f) { if (!f.stop) (chapters[f.chapter] = chapters[f.chapter] || []).push(f); });
-  chapters.forEach(function (list, c) { list.c = c; });
-  chapters = chapters.filter(Boolean);
-  chapters.forEach(function (list) {
-    var n = list.length, kind = KINDS[list.c] || 'arc', hub = /^hub(\d+)$/.exec(kind);
-    list.forEach(function (f, i) { f.ls = 1; f.la = WOBBLE[i % WOBBLE.length]; });
-    // 円の上のスライドは、下の辺を円の中心に向ける。カメラはスライドの向きに合わせて回る
-    function onCircle(f, r, th) { f.lx = r * Math.cos(th); f.ly = r * Math.sin(th); f.la = th * 180 / Math.PI + 90; }
-    if (kind === 'ring' && n >= 4) {
-      var m = n - 2, R = Math.max(800, (W + 100) / (2 * Math.sin(Math.PI / m))), R2 = R + H + 260;
-      list.forEach(function (f, i) {
-        if (i === 0) onCircle(f, R2, Math.PI);
-        else if (i === n - 1) onCircle(f, R2, 0);
-        else onCircle(f, R, -Math.PI / 2 + (i - 1) * 2 * Math.PI / m);
-      });
-      list.rings = [R, R2];
-    } else if (hub && +hub[1] < n) {
-      var at = +hub[1], BIG = 1.7, SMALL = 0.85, around = list.filter(function (f, i) { return i !== at; });
-      var turn = Math.min(2 * Math.PI / 3, 2 * Math.PI / Math.max(1, around.length));
-      around.forEach(function (f, j) {
-        onCircle(f, Math.hypot(W, H) * BIG / 2 + H * SMALL / 2 + 120, -Math.PI / 2 + (j - (around.length - 1) / 2) * turn);
-        f.ls = SMALL;
-      });
-      list[at].lx = 0; list[at].ly = 0; list[at].ls = BIG; list[at].la = 0;
-    } else if (kind === 'row') {
-      list.forEach(function (f, i) { f.lx = i * STEP; f.ly = n > 1 ? (i % 2 ? 110 : -110) : 0; });
-    } else {
-      // arc: 時間の順に扇の形で並べる
-      var open = Math.min(Math.PI / 4, Math.PI * 1.2 / Math.max(1, n - 1)), far = (W + 120) / (2 * Math.sin(open / 2));
-      list.forEach(function (f, i) { onCircle(f, far, -Math.PI / 2 + (i - (n - 1) / 2) * open); });
-    }
-    var x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
-    list.forEach(function (f) {
-      x0 = Math.min(x0, f.lx - W * f.ls / 2); x1 = Math.max(x1, f.lx + W * f.ls / 2);
-      y0 = Math.min(y0, f.ly - H * f.ls / 2); y1 = Math.max(y1, f.ly + H * f.ls / 2);
-    });
-    list.mx = (x0 + x1) / 2; list.my = (y0 + y1) / 2;
-    list.cs = SIZES[list.c] || 1;
-    // 章を囲む円の半径。どのスライドの角も円の中に入れる
-    list.rc = 320 + Math.max.apply(null, list.map(function (f) {
-      return Math.hypot(f.lx - list.mx, f.ly - list.my) + Math.hypot(W, H) * f.ls / 2;
-    }));
-    list.r = list.rc * list.cs;
+  // 配置は設定（LAYOUT.frames）で決める。キーはPDFのページ番号で、登壇の履歴の枠は番号にbを付ける。
+  // x、yは枠の中心、sは大きさ、aは向き。inを書くと、そのページの枠の中の座標（左上が0,0）と、その枠に対する大きさと向きになる。
+  // fadeを書いた枠は、カメラが寄るまで見えない
+  var SPEC = LAYOUT.frames || {}, WOBBLE = [1.5, -2, 2, -1.5, 1], byKey = {};
+  frames.forEach(function (f) {
+    if (f.stop) return;
+    if (f.key) byKey[f.key] = f;
+    if (!f.timeline) f.pages.forEach(function (i) { byKey[PAGES[i].pdf] = byKey[PAGES[i].pdf] || f; });
   });
-  // 章の円を楕円の上に時計回りで並べ、重なった円を押し離す
-  var CGAP = 700, around = chapters.reduce(function (s, l) { return s + 2 * l.r + CGAP; }, 0), base = around / (2 * Math.PI), turn = -150 * Math.PI / 180;
-  chapters.forEach(function (list) {
-    var half = (2 * list.r + CGAP) / around * Math.PI;
-    turn += half;
-    list.cx = 1.45 * base * Math.cos(turn); list.cy = 0.8 * base * Math.sin(turn);
-    turn += half;
-  });
-  if (chapters.length === 1) { chapters[0].cx = 0; chapters[0].cy = 0; }
-  for (var pass = 0; pass < 120; pass++) chapters.forEach(function (a, i) {
-    chapters.forEach(function (b, j) {
-      if (j <= i) return;
-      var dx = b.cx - a.cx, dy = b.cy - a.cy, d = Math.hypot(dx, dy) || 1, lack = a.r + b.r + CGAP - d;
-      if (lack <= 0) return;
-      a.cx -= dx / d * lack / 2; a.cy -= dy / d * lack / 2; b.cx += dx / d * lack / 2; b.cy += dy / d * lack / 2;
-    });
+  function place(f) {
+    var c = SPEC[f.key], parent = c && c.in != null && byKey[c.in];
+    if (f.placed || !c) return;
+    f.placed = true;
+    if (parent) place(parent);
+    if (parent && parent.x != null) {
+      var th = parent.a * Math.PI / 180, lx = (c.x - W / 2) * parent.s, ly = (c.y - H / 2) * parent.s;
+      f.x = parent.x + lx * Math.cos(th) - ly * Math.sin(th);
+      f.y = parent.y + lx * Math.sin(th) + ly * Math.cos(th);
+      f.s = parent.s * (c.s || 1); f.a = parent.a + (c.a || 0);
+    } else { f.x = c.x; f.y = c.y; f.s = c.s || 1; f.a = c.a || 0; }
+    f.fade = !!c.fade;
+  }
+  frames.forEach(function (f) { if (!f.stop) place(f); });
+  // 設定に無い枠は、設定した枠の下に左から右へ並べる
+  var set = frames.filter(function (f) { return f.x != null; });
+  var floor = set.length ? Math.max.apply(null, set.map(function (f) { return f.y + H * f.s; })) + GAP : 0;
+  var left = set.length ? Math.min.apply(null, set.map(function (f) { return f.x; })) : 0;
+  frames.filter(function (f) { return !f.stop && f.x == null; }).forEach(function (f, i) {
+    f.x = left + i * (W + GAP); f.y = floor; f.s = 1; f.a = WOBBLE[i % WOBBLE.length];
   });
   var box = { x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9 };
-  chapters.forEach(function (list) {
-    // 章の円も、下をキャンバスの中心に向ける
-    var deg = chapters.length > 1 ? Math.atan2(list.cy, list.cx) * 180 / Math.PI + 90 : 0, th = deg * Math.PI / 180;
-    list.deg = deg;
-    list.forEach(function (f) {
-      var lx = (f.lx - list.mx) * list.cs, ly = (f.ly - list.my) * list.cs;
-      f.x = list.cx + lx * Math.cos(th) - ly * Math.sin(th);
-      f.y = list.cy + lx * Math.sin(th) + ly * Math.cos(th);
-      f.a = deg + f.la;
-      f.s = list.cs * f.ls;
-    });
-    box.x0 = Math.min(box.x0, list.cx - list.r); box.x1 = Math.max(box.x1, list.cx + list.r);
-    box.y0 = Math.min(box.y0, list.cy - list.r * 1.15); box.y1 = Math.max(box.y1, list.cy + list.r * 1.15);
+  frames.forEach(function (f) {
+    if (f.stop) return;
+    var r = Math.hypot(W, H) / 2 * f.s;
+    box.x0 = Math.min(box.x0, f.x - r); box.x1 = Math.max(box.x1, f.x + r);
+    box.y0 = Math.min(box.y0, f.y - r); box.y1 = Math.max(box.y1, f.y + r);
   });
-  // キャンバスに章の円と名前と道筋を描く。カメラが引いている間だけ見える
+  // 関係のあるスライドを結ぶ線（LAYOUT.lines）。カメラが引いている間だけ見える
   var routes = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  (function () {
-    function pt(f) { return f.lx + ',' + f.ly; }
-    var out = '';
-    chapters.forEach(function (list, i) {
-      var d, n = list.length, g = '';
-      g += '<circle class="group" cx="' + list.mx + '" cy="' + list.my + '" r="' + list.rc + '"/>';
-      if (list.rings) {
-        g += '<circle class="route outer" r="' + list.rings[1] + '"/><circle class="route loop" r="' + list.rings[0] + '"/>';
-        d = 'M' + pt(list[0]) + ' L' + -list.rings[0] + ',0 M' + list.rings[0] + ',0 L' + pt(list[n - 1]);
-      } else d = 'M' + list.map(pt).join(' L');
-      g += '<path class="route" d="' + d + '"/>';
-      g += '<text class="chapter" text-anchor="middle" x="' + list.mx + '" y="' + (list.my - list.rc - 150) + '" style="font-size:' + list.rc * 0.13 + 'px"><tspan class="no">' +
-        String(i + 1).padStart(2, '0') + '</tspan> ' + (NAMES[list.c] || '') + '</text>';
-      out += '<g transform="translate(' + list.cx + ',' + list.cy + ') rotate(' + list.deg + ') scale(' + list.cs + ') translate(' + -list.mx + ',' + -list.my + ')">' + g + '</g>';
-      var next = chapters[i + 1];
-      if (next) out += '<path class="route far" d="M' + list[n - 1].x + ',' + list[n - 1].y + ' L' + next[0].x + ',' + next[0].y + '"/>';
-    });
-    routes.setAttribute('class', 'routes');
-    routes.innerHTML = out;
-    world.appendChild(routes);
-  })();
+  routes.setAttribute('class', 'routes');
+  routes.innerHTML = (LAYOUT.lines || []).map(function (l) {
+    var a = byKey[l[0]], b = byKey[l[1]];
+    return a && b ? '<path class="route" d="M' + a.x + ',' + a.y + ' L' + b.x + ',' + b.y + '"/>' : '';
+  }).join('');
+  world.appendChild(routes);
   var whole = { x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2, w: box.x1 - box.x0, h: box.y1 - box.y0 };
 
   // ページの中の「今ここ」を示す要素に、表示している間も続く動きを付ける
   function decorate(page) {
     var svg = page.querySelector('svg'), els = Array.prototype.slice.call(page.querySelectorAll('.el'));
+    // キャンバス全体に重ねるページは、背景を外してキャンバスを見せる
+    if (page.parentNode.classList.contains('stop')) els.forEach(function (el) {
+      var b = el.getBBox();
+      if (b.width * b.height > AREA * 0.9) el.style.display = 'none';
+    });
     // 左右の中央へ寄せる要素（自己紹介だけのページ）
     Array.prototype.forEach.call(page.querySelectorAll('.center-x'), function (g) {
       var b = g.getBBox();
@@ -240,6 +202,7 @@
       var b = path.closest('.el').getBBox();
       if (b.width < 14 || b.width > 34 || Math.abs(b.width - b.height) > 3 || b.y > 90) return;
       var cx = b.x + b.width / 2, cy = b.y + b.height / 2;
+      page.dataset.dot = cx + ',' + cy;
       els.forEach(function (el) {
         var q = el.getBBox();
         if (q.width > 40 || q.height > 40 || Math.abs(q.x + q.width / 2 - cx) > 4 || Math.abs(q.y + q.height / 2 - cy) > 4) return;
@@ -264,7 +227,7 @@
     var d = document.createElement('div');
     d.className = f.stop ? 'stop' : 'frame' + (f.live ? ' live' : '');
     if (!f.stop) d.style.transform = 'translate(' + f.x + 'px,' + f.y + 'px) rotate(' + f.a + 'deg) scale(' + f.s + ')';
-    if (!f.live) {
+    if (!f.live && !f.stop) {
       f.thumb = document.createElement('img');
       f.thumb.className = 'thumb';
       f.thumb.src = thumbOf(f.pages[0]);
@@ -300,6 +263,9 @@
   function render() {
     // 章の円と名前と道筋は、スライドに寄っている間は意味の分からない模様になるので、引いている間だけ出す
     routes.style.opacity = Math.max(0, Math.min(1, (0.32 - cam.k * bump.k) / 0.14));
+    frames.forEach(function (f) {
+      if (f.fade) f.el.style.opacity = Math.max(0, Math.min(1, (f.s * cam.k * bump.k - 0.07) / 0.3));
+    });
     document.getElementById('overlay').style.transform = 'translate(-50%,-50%) scale(' + fit() + ')';
     world.style.transform = 'translate(' + (innerWidth / 2 + bump.x) + 'px,' + innerHeight / 2 + 'px) scale(' + fit() * cam.k * bump.k +
       ') rotate(' + -cam.a + 'deg) translate(' + -cam.x + 'px,' + -cam.y + 'px)';
@@ -410,10 +376,24 @@
       var at = TIMELINE.apply(f.pageEls[0], step, animate);
       if (at >= 0) setTimeout(function () { punch(0.035, false); }, at * 1000);
     } else {
+      var before = f.pageEls[f.step], page = f.pageEls[step];
       f.pageEls.forEach(function (p, i) { p.className = i === step ? 'page on' : 'page'; });
       if (f.thumb) f.thumb.src = thumbOf(f.pages[step]);
-      if (animate) {
-        var page = f.pageEls[step];
+      if (f.track) {
+        // 上の進み具合の表示を残して、下の内容だけを入れ替える。新しい内容は今の段の点から出す
+        progress(f, step, animate);
+        if (animate) {
+          plan(page, true);
+          page.style.setProperty('--dot', (page.dataset.dot || '720,60').replace(',', 'px ') + 'px');
+          if (before !== page) {
+            before.className = 'page leave';
+            setTimeout(function () { if (before.className === 'page leave') before.className = 'page'; }, 450);
+          }
+          void page.offsetWidth;
+          page.classList.add('anim', 'track');
+          punch(0.02, false);
+        }
+      } else if (animate) {
         plan(page);
         void page.offsetWidth;
         page.classList.add('anim', page.dataset.burst ? 'burst' : 'pop');
@@ -422,6 +402,45 @@
       }
     }
     f.step = step;
+  }
+
+  // 通った段の点を残して、前の点から今の点まで線を伸ばす
+  function progress(f, step, animate) {
+    var dots = [], svg = f.pageEls[step].querySelector('svg'), old = svg.querySelector('.prog');
+    f.pageEls.slice(0, step + 1).forEach(function (p) {
+      if (p.dataset.dot && dots.indexOf(p.dataset.dot) < 0) dots.push(p.dataset.dot);
+    });
+    if (old) old.remove();
+    var g = document.createElementNS('http://www.w3.org/2000/svg', 'g'), out = '';
+    g.setAttribute('class', 'prog');
+    dots.forEach(function (d, i) {
+      var a = dots[i - 1] && dots[i - 1].split(','), b = d.split(','), last = i === dots.length - 1;
+      if (a) out += '<line class="prog-line' + (last && animate ? ' grow' : '') + '" pathLength="1" x1="' + a[0] + '" y1="' + a[1] + '" x2="' + b[0] + '" y2="' + b[1] + '"/>';
+      if (!last) out += '<circle class="prog-dot" cx="' + b[0] + '" cy="' + b[1] + '" r="6"/>';
+    });
+    g.innerHTML = out;
+    svg.appendChild(g);
+  }
+
+  // 元のスライドの箱が、行き先のスライドの対応する箱へ飛ぶ（LAYOUT.ghosts）。同じものだと分かるようにする
+  function ghosts(pdf, dur) {
+    (LAYOUT.ghosts || []).forEach(function (g) {
+      var from = byKey[g.src], to = byKey[g.dst];
+      if (g.dst !== pdf || !from || !to) return;
+      g.pairs.forEach(function (pair, n) {
+        function at(f, r, o) {
+          var th = f.a * Math.PI / 180, lx = (r[0] + r[2] / 2 - W / 2) * f.s, ly = (r[1] + r[3] / 2 - H / 2) * f.s;
+          return { opacity: o, width: r[2] * f.s + 'px', height: r[3] * f.s + 'px', borderWidth: 4 * f.s + 'px', borderRadius: 10 * f.s + 'px',
+            transform: 'translate(' + (f.x + lx * Math.cos(th) - ly * Math.sin(th)) + 'px,' + (f.y + lx * Math.sin(th) + ly * Math.cos(th)) + 'px) rotate(' + f.a + 'deg) translate(-50%,-50%)' };
+        }
+        var el = document.createElement('div'), a0 = at(from, pair[0], 0), a1 = at(from, pair[0], 1), b1 = at(to, pair[1], 1), b0 = at(to, pair[1], 0);
+        el.className = 'ghost';
+        el.style.borderColor = g.color || '#5eead4';
+        a1.offset = 0.1; b1.offset = 0.8;
+        world.appendChild(el);
+        el.animate([a0, a1, b1, b0], { duration: dur + 500, delay: n * 60, easing: 'cubic-bezier(.6,0,.3,1)', fill: 'both' }).onfinish = function () { el.remove(); };
+      });
+    });
   }
 
   var cur = -1, overview = false;
@@ -485,6 +504,7 @@
     if (f.stop && old && old.stop && old !== f && !wasOverview) arrive();
     else if (animate) {
       var far = !wasOverview && from && frames[from.f].chapter !== f.chapter;
+      if (from && n > seq.indexOf(from) && !f.timeline && !f.stop) ghosts(PAGES[f.pages[to.s]].pdf, far ? 2800 : 1000);
       fly(target, far, arrive);
     } else {
       cam = target;
