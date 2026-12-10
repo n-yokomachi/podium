@@ -121,36 +121,41 @@
 
   // スライドの配置に意味を持たせる。章は円のまとまりにして、円の大きさで重みを表す。
   // 章の円は大きな楕円の上に、話の順に時計回りで並べる。章の中は種類で並べ方を変える。
-  // row: 左から右へ時間の順。hubN: N番目を中心の1枚として大きく、残りを補足として小さく周りに付ける。
+  // arc: 時間の順に扇の形。row: 左から右へ直線。hubN: N番目を中心の1枚として大きく、残りを補足として小さく周りに付ける。
   // ring: 繰り返しを内側の円に並べ、最初の1枚（入口）と最後の1枚（出口）を外側の円に付ける
   var KINDS = LAYOUT.kinds || [], NAMES = LAYOUT.names || [], SIZES = LAYOUT.sizes || [];
-  var TILT = [-4, 3, 4, -3, -4, 3], WOBBLE = [1.5, -2, 2, -1.5, 1], STEP = W + GAP;
+  var WOBBLE = [1.5, -2, 2, -1.5, 1], STEP = W + GAP;
   var chapters = [];
   frames.forEach(function (f) { if (!f.stop) (chapters[f.chapter] = chapters[f.chapter] || []).push(f); });
   chapters.forEach(function (list, c) { list.c = c; });
   chapters = chapters.filter(Boolean);
   chapters.forEach(function (list) {
-    var n = list.length, kind = KINDS[list.c] || 'row', hub = /^hub(\d+)$/.exec(kind);
+    var n = list.length, kind = KINDS[list.c] || 'arc', hub = /^hub(\d+)$/.exec(kind);
     list.forEach(function (f, i) { f.ls = 1; f.la = WOBBLE[i % WOBBLE.length]; });
+    // 円の上のスライドは、下の辺を円の中心に向ける。カメラはスライドの向きに合わせて回る
+    function onCircle(f, r, th) { f.lx = r * Math.cos(th); f.ly = r * Math.sin(th); f.la = th * 180 / Math.PI + 90; }
     if (kind === 'ring' && n >= 4) {
-      var m = n - 2, R = Math.max(800, (W + 100) / (2 * Math.sin(Math.PI / m))), R2 = R + W + 160;
+      var m = n - 2, R = Math.max(800, (W + 100) / (2 * Math.sin(Math.PI / m))), R2 = R + H + 260;
       list.forEach(function (f, i) {
-        var th = Math.PI + (i - 1) * 2 * Math.PI / m;
-        if (i === 0) { f.lx = -R2; f.ly = 0; f.la = 0; }
-        else if (i === n - 1) { f.lx = R2; f.ly = 0; f.la = 0; }
-        else { f.lx = R * Math.cos(th); f.ly = R * Math.sin(th); f.la = -14 * Math.sin(th); }
+        if (i === 0) onCircle(f, R2, Math.PI);
+        else if (i === n - 1) onCircle(f, R2, 0);
+        else onCircle(f, R, -Math.PI / 2 + (i - 1) * 2 * Math.PI / m);
       });
       list.rings = [R, R2];
     } else if (hub && +hub[1] < n) {
-      var at = +hub[1], BIG = 1.7, SMALL = 0.85, dx = W * (BIG + SMALL) / 2 + 300;
-      [list.slice(0, at), list.slice(at + 1)].forEach(function (side, right) {
-        side.forEach(function (f, j) {
-          f.lx = right ? dx : -dx; f.ly = (j - (side.length - 1) / 2) * (H * SMALL + 260); f.ls = SMALL;
-        });
+      var at = +hub[1], BIG = 1.7, SMALL = 0.85, around = list.filter(function (f, i) { return i !== at; });
+      var turn = Math.min(2 * Math.PI / 3, 2 * Math.PI / Math.max(1, around.length));
+      around.forEach(function (f, j) {
+        onCircle(f, Math.hypot(W, H) * BIG / 2 + H * SMALL / 2 + 120, -Math.PI / 2 + (j - (around.length - 1) / 2) * turn);
+        f.ls = SMALL;
       });
       list[at].lx = 0; list[at].ly = 0; list[at].ls = BIG; list[at].la = 0;
-    } else {
+    } else if (kind === 'row') {
       list.forEach(function (f, i) { f.lx = i * STEP; f.ly = n > 1 ? (i % 2 ? 110 : -110) : 0; });
+    } else {
+      // arc: 時間の順に扇の形で並べる
+      var open = Math.min(Math.PI / 4, Math.PI * 1.2 / Math.max(1, n - 1)), far = (W + 120) / (2 * Math.sin(open / 2));
+      list.forEach(function (f, i) { onCircle(f, far, -Math.PI / 2 + (i - (n - 1) / 2) * open); });
     }
     var x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
     list.forEach(function (f) {
@@ -161,7 +166,7 @@
     list.cs = SIZES[list.c] || 1;
     // 章を囲む円の半径。どのスライドの角も円の中に入れる
     list.rc = 320 + Math.max.apply(null, list.map(function (f) {
-      return Math.hypot(Math.abs(f.lx - list.mx) + W * f.ls / 2, Math.abs(f.ly - list.my) + H * f.ls / 2);
+      return Math.hypot(f.lx - list.mx, f.ly - list.my) + Math.hypot(W, H) * f.ls / 2;
     }));
     list.r = list.rc * list.cs;
   });
@@ -184,7 +189,8 @@
   });
   var box = { x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9 };
   chapters.forEach(function (list) {
-    var deg = TILT[list.c % TILT.length], th = deg * Math.PI / 180;
+    // 章の円も、下をキャンバスの中心に向ける
+    var deg = chapters.length > 1 ? Math.atan2(list.cy, list.cx) * 180 / Math.PI + 90 : 0, th = deg * Math.PI / 180;
     list.deg = deg;
     list.forEach(function (f) {
       var lx = (f.lx - list.mx) * list.cs, ly = (f.ly - list.my) * list.cs;
@@ -194,7 +200,7 @@
       f.s = list.cs * f.ls;
     });
     box.x0 = Math.min(box.x0, list.cx - list.r); box.x1 = Math.max(box.x1, list.cx + list.r);
-    box.y0 = Math.min(box.y0, list.cy - list.r * 1.3); box.y1 = Math.max(box.y1, list.cy + list.r);
+    box.y0 = Math.min(box.y0, list.cy - list.r * 1.15); box.y1 = Math.max(box.y1, list.cy + list.r * 1.15);
   });
   // キャンバスに章の円と名前と道筋を描く。カメラが引いている間だけ見える
   var routes = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -206,7 +212,7 @@
       g += '<circle class="group" cx="' + list.mx + '" cy="' + list.my + '" r="' + list.rc + '"/>';
       if (list.rings) {
         g += '<circle class="route outer" r="' + list.rings[1] + '"/><circle class="route loop" r="' + list.rings[0] + '"/>';
-        d = 'M' + pt(list[0]) + ' L' + pt(list[1]) + ' M' + list.rings[0] + ',0 L' + pt(list[n - 1]);
+        d = 'M' + pt(list[0]) + ' L' + -list.rings[0] + ',0 M' + list.rings[0] + ',0 L' + pt(list[n - 1]);
       } else d = 'M' + list.map(pt).join(' L');
       g += '<path class="route" d="' + d + '"/>';
       g += '<text class="chapter" text-anchor="middle" x="' + list.mx + '" y="' + (list.my - list.rc - 150) + '" style="font-size:' + list.rc * 0.13 + 'px"><tspan class="no">' +
