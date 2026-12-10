@@ -8,8 +8,8 @@ pdftocairoとpdftoppm（poppler）が要る。出力先にindex.html、timeline.
 - thumbs/pNN.jpgはカメラが移動している間と全体を見せる間に出す画像である。
 - 登壇の履歴のページ（--timeline）だけは組み直す。左側の自己紹介だけの1枚と、履歴だけの1枚に分ける。
   文字と画像はPDFの要素をそのまま使い、履歴の配置と線と点はtimeline.jsが決める。
-- --chaptersは章の最初のページ番号である。章ごとにスライドをまとめて、話の順に左から右へ配置する。
-- --kindsは章ごとの並べ方（row、column、ring）、--namesは章の名前である。どちらも章の順にカンマで区切る。
+- --chaptersは章の最初のページ番号である。章ごとにスライドを円にまとめて、話の順に時計回りで配置する。
+- --kindsは章ごとの並べ方（row、hubN、ring）、--namesは章の名前、--sizesは章の大きさである。どれも章の順にカンマで区切る。
 - --insert ページ番号:フォルダ は、HTMLで書いたページをそのPDFのページの後ろに差し込む。フォルダのpage.jsを読み込む。
 """
 import argparse, hashlib, html, json, re, shutil, subprocess, tempfile
@@ -294,9 +294,11 @@ if __name__ == "__main__":
     ap.add_argument("--title")
     ap.add_argument("--kinds", default="")
     ap.add_argument("--names", default="")
+    ap.add_argument("--sizes", default="")
     ap.add_argument("--insert", action="append", default=[], metavar="ページ番号:フォルダ")
     a = ap.parse_args()
     CHAPTERS, TIMELINE = a.chapters, a.timeline
-    LAYOUT = {"kinds": [v for v in a.kinds.split(",") if v], "names": [v for v in a.names.split(",") if v]}
+    LAYOUT = {"kinds": [v for v in a.kinds.split(",") if v], "names": [v for v in a.names.split(",") if v],
+              "sizes": [float(v) for v in a.sizes.split(",") if v]}
     INSERT = [(int(v.split(":", 1)[0]), Path(v.split(":", 1)[1]).expanduser().resolve()) for v in a.insert]
     main(a.pdf, a.dest, a.title or Path(a.pdf).stem)
