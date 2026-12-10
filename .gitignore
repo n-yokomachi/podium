@@ -7,3 +7,4 @@ node_modules/
 g2pack/
 *.ehpk
 tools/hear
+__pycache__/
