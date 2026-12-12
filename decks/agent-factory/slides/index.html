@@ -1,0 +1,683 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Agents inside a factory of agents inside a factory of...</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0e13; overflow: hidden; }
+  body { cursor: default; user-select: none; }
+  #viewport { position: fixed; inset: 0; overflow: hidden; }
+  /* 止まっている間は16:9の範囲だけを見せる。隣のスライドが余白に出ないようにする */
+  #viewport.rest {
+    clip-path: inset(calc((100vh - min(100vh, 56.25vw)) / 2) calc((100vw - min(100vw, 177.7778vh)) / 2));
+  }
+  #world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
+  .frame { position: absolute; left: -720px; top: -405px; width: 1440px; height: 810px; transition: opacity .45s ease-out; }
+  /* 章をまたぐ移動で全体が見えている間は行き先だけを明るく残す */
+  #viewport.dim .frame:not(.target) { opacity: .22; }
+  .thumb { position: absolute; inset: 0; width: 100%; height: 100%; display: block; will-change: transform; }
+  .page { position: absolute; inset: 0; visibility: hidden; }
+  .page svg { display: block; width: 100%; height: 100%; }
+  .frame.cur .page.on, .frame.live .page { visibility: visible; }
+  #viewport.flying .frame:not(.live) .page { visibility: hidden; }
+  #viewport.overview .frame { cursor: pointer; }
+  /* 関係のあるスライドを結ぶ線 */
+  .routes { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; }
+  .route { fill: none; stroke: #3a4963; stroke-width: 14; stroke-linecap: round; stroke-dasharray: 2 46; }
+  /* 着いたページで順に示す箱（LAYOUT.focus）。箱の外を暗くして箱の輪郭を出す */
+  .ghost { position: absolute; left: 0; top: 0; box-sizing: border-box; border-style: solid; pointer-events: none; z-index: 5; }
+  .ghost.dim { border: 0; }
+  .ghost.dim .shade { fill: color-mix(in srgb, var(--pd-bg, #0b0e13) 62%, transparent); }
+  /* 同じ枠の中の切り替え。新しいページを背景ごと1枚の層として前のページの上にフェードで重ねる。
+     前のページは下に出したままなので途中で色が抜けない。変わらない要素は同じ位置に重なるので動いて見えない */
+  .frame.cur .page.below { visibility: visible; }
+  /* 複数のページをまとめた枠は、移動中も今のページをそのまま出す。画像には進み具合の線が入っていない */
+  .frame.keep .page.on, #viewport.flying .frame.keep .page.on { visibility: visible; }
+  /* 切り抜きの定義は、隠れているページの中にあっても効くようにする。上の表示の写しが元のページの定義を使う */
+  .page clipPath * { visibility: visible; }
+  .page.enter { z-index: 1; animation: fade-in .4s ease both; }
+  .prog-line { stroke: #5eead4; stroke-width: 3; stroke-linecap: round; filter: drop-shadow(0 0 6px rgba(94, 234, 212, .6)); }
+  .prog-line.grow { stroke-dasharray: 1; stroke-dashoffset: 1; animation: prog .55s cubic-bezier(.4, 0, .2, 1) .2s forwards; }
+  @keyframes prog { to { stroke-dashoffset: 0; } }
+  /* 今いる段の丸とカーソル。表示している間も続く */
+  .ripple { fill: none; stroke: #5eead4; stroke-width: 2; opacity: 0; }
+  .frame.cur .page.on .beat { animation: beat 2.4s ease-in-out infinite; transform-origin: var(--o); }
+  .frame.cur .page.on .ripple { animation: ripple 2.4s ease-out infinite; }
+  .frame.cur .blink { animation: blink 1.1s steps(1) infinite; }
+  @keyframes beat { 50% { transform: scale(1.22); } }
+  @keyframes ripple { 0% { opacity: .85; transform: scale(1); } 75%, 100% { opacity: 0; transform: scale(2.8); } }
+  @keyframes blink { 50% { opacity: 0; } }
+  /* スライドを表示している間続く動き。赤い枠と指定した枠（LAYOUT.breathe）はゆっくり明滅する。
+     「・・・」の点（LAYOUT.dots）は順に明滅する。図の矢印の上を点が流れる（LAYOUT.flow） */
+  .frame.cur .page.on .breathe > * { animation: breathe 2.8s ease-in-out infinite; }
+  .frame.cur .page.on .dot3 { animation: dot3 1.5s ease-in-out infinite; animation-delay: calc(var(--i) * .25s); }
+  .flow-dot { visibility: hidden; }
+  .frame.cur .page.on .flow-dot { visibility: visible; }
+  .cursor { fill: #5eead4; }
+  @keyframes breathe { 50% { opacity: .35; } }
+  @keyframes dot3 { 0%, 55%, 100% { opacity: 1; } 28% { opacity: .15; } }
+  .prog-dot { fill: #3fa798; }
+  /* キャンバス全体を見せるページ。中身はカメラと一緒に動かさず画面に重ねる */
+  #overlay { position: fixed; left: 50%; top: 50%; width: 1440px; height: 810px; pointer-events: none; }
+  .stop { position: absolute; inset: 0; visibility: hidden; }
+  .stop.show, .stop.show .page { visibility: visible; }
+
+  @keyframes fade-in { from { opacity: 0; } }
+
+  /* 段階を付けて出す要素（LAYOUT.reveal）。rv-waitは出す前、rv-goは出している間と出した後 */
+  .page.rv-wait .rv { opacity: 0; }
+  .page.rv-go .rv { animation: fade-in .5s ease both; animation-delay: calc(var(--rv0, 0s) + var(--rd, 0s)); }
+  /* 赤い枠と矢印は線を描いて出す。矢印は枠の側から伸びる */
+  .page.rv-go .rv.rv-draw { animation-duration: .12s; }
+  .page.rv-go .rv-draw [pathLength] { stroke-dasharray: 1; animation: rv-draw .5s cubic-bezier(.5, 0, .2, 1) both; animation-delay: calc(var(--rv0, 0s) + var(--rd, 0s)); }
+  .page.rv-go .rv-draw.rv-back [pathLength] { animation-name: rv-draw-back; }
+  /* 文字を1つずつ打って出す。打っている間はカーソルが文字の後ろを進む */
+  .page.rv-go .rv.rv-type { animation: none; }
+  .page.rv-wait .rv-type use { opacity: 0; }
+  .page.rv-go .rv-type use { animation: fade-in .01s both; animation-delay: calc(var(--rv0, 0s) + var(--rd, 0s) + var(--gi) * .06s); }
+  .page.rv-wait .blink { transform: translateX(calc(-1 * var(--tw, 0px))); }
+  .frame .page.rv-go .blink { animation: blink 1.1s steps(1) infinite, cur-move calc(var(--tn, 1) * .06s) linear both; animation-delay: 0s, calc(var(--rv0, 0s) + var(--td, 0s)); }
+  @keyframes rv-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+  @keyframes rv-draw-back { from { stroke-dashoffset: -1; } to { stroke-dashoffset: 0; } }
+  @keyframes cur-move { from { transform: translateX(calc(-1 * var(--tw, 0px))); } to { transform: none; } }
+  /* スライドからスライドへ移る箱（LAYOUT.ghosts） */
+  .ghost.fly { background: rgba(94, 234, 212, .1); }
+
+  /* 登壇の履歴のページ */
+  .tl-axis { transition: opacity .3s; }
+  .tl-blank .tl-axis { opacity: 0; }
+  .tl-base { fill: #262e3d; }
+  .tl-prog { fill: #5eead4; transform: scaleX(0); filter: drop-shadow(0 0 6px rgba(94, 234, 212, .6)); }
+  .tl-stem, .tl-up { stroke: #39435a; stroke-width: 2; }
+  .tl-stem { transition: opacity .3s var(--d, 0s); }
+  .tl-stem[data-s="off"] { opacity: 0; }
+  .tl-up { stroke: #5eead4; opacity: .7; transition: opacity .4s ease calc(var(--d, 0s) + .3s); }
+  .tl-img:not([data-s="active"]) .tl-up { opacity: 0; transition-delay: 0s; }
+  .tl-dot { fill: #39435a; transition: transform .4s ease var(--d, 0s), fill .3s var(--d, 0s); }
+  .tl-dot[data-s="future"] { transform: scale(.4); }
+  .tl-dot[data-s="past"] { transform: scale(.72); fill: #3fa798; }
+  .tl-dot[data-s="active"] { transform: scale(1.25); fill: #5eead4; }
+  .tl-ring { fill: none; stroke: #5eead4; stroke-width: 3; opacity: 0; }
+  .frame.cur .tl-ring.go { animation: ripple 2.4s ease-out infinite; }
+  .tl-label { transition: transform .6s ease var(--d, 0s); }
+  .tl-in { transition: opacity .4s ease-out var(--d, 0s); }
+  .tl-label[data-s="future"] .tl-in { opacity: 0; }
+  .tl-label g[fill] { fill: var(--tl-gray); transition: fill .4s var(--d, 0s); }
+  .tl-label[data-s="active"] g[fill] { fill: #5eead4; }
+  .tl-card { transition: opacity .4s ease calc(var(--d, 0s) + .3s); }
+  .tl-img[data-s="future"] .tl-card { opacity: 0; }
+  .tl-img[data-s="past"] .tl-card { opacity: 0; transition-duration: .3s; transition-delay: 0s; }
+  .tl-opening .tl-base { animation: tl-draw .7s cubic-bezier(.4, 0, .2, 1) .15s both; }
+  @keyframes tl-draw { from { transform: scaleX(0); } }
+  .tl-opening .tl-dot { animation: fade-in .3s ease-out calc(.25s + var(--i) * .07s) both; }
+  .tl-still, .tl-still * { transition: none !important; }
+</style>
+</head>
+<body>
+<div id="viewport" class="rest"><div id="world"></div></div>
+<div id="overlay"></div>
+<script>var PAGES = [], LAYOUT = {"frames": {"1": {"x": 0, "y": 0}, "2": {"in": 1, "x": 614, "y": 222, "s": 0.075, "fade": true}, "2b": {"in": 1, "x": 744, "y": 222, "s": 0.075, "fade": true}, "6": {"x": 1900, "y": 0}, "10": {"x": 4300, "y": 0, "s": 1.6}, "12": {"x": 2900, "y": -1050}, "13": {"x": 4300, "y": 1250}, "14": {"x": 4300, "y": 2200}, "15": {"x": 6050, "y": 1250}, "16": {"in": 15, "x": 1604, "y": 320, "s": 0.295, "a": -90}, "26": {"x": 7300, "y": 2200}, "25": {"x": 5800, "y": 2200, "s": 0.8}, "24": {"x": 3900, "y": 3120, "s": 0.8}, "27": {"x": 8800, "y": 2200}, "28": {"x": 8800, "y": 3150}}, "stack": [[16, 23]], "whole": [], "lines": [[1, 6], [6, 10], [12, 10], [10, 13], [13, 14], [13, 15], [14, 24], [14, 25], [25, 26], [26, 27], [27, 28]], "profile": {"split": [210, 440]}, "finale": 28, "focus": {"13": [[44, 292, 352, 500, ["#5eead4", "#0d9488"]], [419, 299, 309, 423, ["#5eead4", "#0d9488"]], [750, 388, 309, 248, ["#e2a9f1", "#c026d3"]], [1082, 292, 309, 500, ["#a78bfa", "#7c3aed"]]]}, "reveal": {"17": ["red", "arrow", {"box": [1043, 200, 340, 545], "gap": 0}, {"box": [1050, 278, 326, 162], "gap": 0.9}, {"box": [1050, 452, 326, 162], "gap": 0.9}, [1050, 619, 326, 116]], "18": ["red", "arrow", {"box": [1044, 302, 340, 388], "gap": 0}, [1058, 374, 310, 130], [1058, 541, 310, 130]], "19": ["red", "arrow", {"box": [1044, 263, 340, 482], "gap": 0}, [1052, 279, 330, 220], [1052, 508, 330, 220]], "21": ["red", "arrow", [1046, 150, 336, 300], [1046, 455, 336, 292]], "22": ["red", "arrow"], "23": ["red"], "24": ["red", "arrow", [940, 395, 410, 172]], "26": [{"box": [40, 215, 1400, 110], "gap": 0.5}, {"box": [40, 350, 740, 35], "gap": 0.15}, {"box": [59, 395, 343, 340], "gap": 0.1}, {"box": [420, 395, 343, 340], "gap": 0.1}, {"box": [781, 395, 291, 340], "gap": 0.1}, [1090, 395, 291, 340]], "27": [{"box": [40, 190, 1400, 60], "gap": 0.5}, {"box": [40, 275, 1400, 100], "gap": 0.5}, {"box": [40, 400, 1400, 100], "gap": 0.5}, {"box": [150, 500, 790, 320], "gap": 0.4}, "red", [885, 510, 390, 175]], "28": [{"box": [770, 180, 640, 100], "how": "type"}, {"box": [790, 360, 640, 100], "gap": 0.4}, [60, 60, 680, 700]]}, "same": {"5": 1}, "ghosts": [{"src": 13, "dst": 14, "pairs": [[[44, 292, 352, 500], [537, 320, 75, 66]], [[419, 299, 309, 423], [631, 320, 75, 66]], [[750, 388, 309, 248], [726, 320, 75, 66]], [[1082, 292, 309, 500], [819, 320, 75, 66]]]}], "flow": {"10": [{"from": [266, 384], "to": [349, 384], "dur": 4.2, "at": [0, 0.14]}, {"from": [607, 384], "to": [894, 384], "dur": 4.2, "at": [0.18, 0.42]}, {"from": [1152, 384], "to": [1226, 383], "dur": 4.2, "at": [0.46, 0.58]}, {"from": [1027, 444], "to": [615, 594], "dur": 4.2, "at": [0.5, 0.95]}, {"from": [482, 444], "to": [482, 526], "dur": 4.2, "at": [0.02, 0.16]}], "13": [{"from": [160, 253], "to": [160, 284], "dur": 3.6, "at": [0, 0.2]}, {"from": [281, 292], "to": [281, 261], "dur": 3.6, "at": [0.5, 0.7]}, {"from": [728, 349], "to": [905, 380], "dur": 2.2, "at": [0, 0.45]}, {"from": [905, 636], "to": [736, 670], "dur": 2.2, "at": [0.5, 0.95]}, {"from": [396, 760], "to": [1074, 757], "dur": 6, "at": [0, 0.6]}, {"from": [1237, 292], "to": [1237, 265], "dur": 6, "at": [0.62, 0.75]}], "15": [{"from": [349, 524], "to": [388, 524], "dur": 3, "at": [0, 0.12]}, {"from": [577, 524], "to": [616, 524], "dur": 3, "at": [0.3, 0.42]}, {"from": [715, 574], "to": [258, 582], "dur": 3, "at": [0.6, 0.98]}]}, "dots": {"7": [[620, 575, 75, 25]]}, "breathe": {"17": [[1058, 625, 314, 104]]}, "cursor": {"1": [[270, 444, 11, 20]]}};</script>
+<script src="pages/index.js"></script>
+<script src="timeline.js"></script>
+<script>
+(function () {
+  var W = 1440, H = 810, GAP = 260, AREA = W * H;
+  var viewport = document.getElementById('viewport'), world = document.getElementById('world');
+
+  // 続きのページ（cont）は前のページと同じ枠に重ねる。枠がキャンバス上の1か所になる。
+  // 前に出たページと同じ内容のページ（dup）は、枠を作らず元の枠へ戻る
+  var frames = [], seq = [], REVEAL = LAYOUT.reveal || {};
+  PAGES.forEach(function (p, i) {
+    var last = frames[frames.length - 1];
+    if (p.dup) {
+      frames.some(function (g, gi) {
+        var at = g.timeline || g.stop ? -1 : g.pages.map(function (q) { return PAGES[q].pdf; }).indexOf(p.dup);
+        if (at >= 0) seq.push({ f: gi, s: at });
+        return at >= 0;
+      });
+      return;
+    }
+    if (p.cont && last && !last.timeline && !last.stop) {
+      last.pages.push(i);
+      seq.push({ f: frames.length - 1, s: last.pages.length - 1 });
+      return;
+    }
+    frames.push({ pages: [i], key: p.html ? null : p.pdf + (p.timeline ? 'b' : ''), chapter: p.chapter, timeline: p.timeline || null,
+      live: !!(p.timeline || p.live || (REVEAL[p.pdf] && !p.track && !p.html)), stop: !!p.whole, track: !!p.track });
+    for (var s = 0; s < (p.timeline ? p.timeline.stops.length : 1); s++) seq.push({ f: frames.length - 1, s: s });
+  });
+  frames.forEach(function (f, fi) {
+    f.steps = f.timeline ? f.timeline.stops.length : f.pages.length;
+    f.first = seq.findIndex(function (q) { return q.f === fi; });
+  });
+
+  // 配置は設定（LAYOUT.frames）で決める。キーはPDFのページ番号で、登壇の履歴の枠は番号にbを付ける。
+  // x、yは枠の中心、sは大きさ、aは向き。inを書くと、そのページの枠の中の座標（左上が0,0）と、その枠に対する大きさと向きになる。
+  // fadeを書いた枠は、カメラが寄るまで見えない
+  var SPEC = LAYOUT.frames || {}, WOBBLE = [1.5, -2, 2, -1.5, 1], byKey = {};
+  frames.forEach(function (f) {
+    if (f.stop) return;
+    if (f.key) byKey[f.key] = f;
+    if (!f.timeline) f.pages.forEach(function (i) { byKey[PAGES[i].pdf] = byKey[PAGES[i].pdf] || f; });
+  });
+  function place(f) {
+    var c = SPEC[f.key], parent = c && c.in != null && byKey[c.in];
+    if (f.placed || !c) return;
+    f.placed = true;
+    if (parent) place(parent);
+    if (parent && parent.x != null) {
+      var th = parent.a * Math.PI / 180, lx = (c.x - W / 2) * parent.s, ly = (c.y - H / 2) * parent.s;
+      f.x = parent.x + lx * Math.cos(th) - ly * Math.sin(th);
+      f.y = parent.y + lx * Math.sin(th) + ly * Math.cos(th);
+      f.s = parent.s * (c.s || 1); f.a = parent.a + (c.a || 0);
+    } else { f.x = c.x; f.y = c.y; f.s = c.s || 1; f.a = c.a || 0; }
+    f.fade = !!c.fade;
+  }
+  frames.forEach(function (f) { if (!f.stop) place(f); });
+  // 設定に無い枠は、設定した枠の下に左から右へ並べる
+  var set = frames.filter(function (f) { return f.x != null; });
+  var floor = set.length ? Math.max.apply(null, set.map(function (f) { return f.y + H * f.s; })) + GAP : 0;
+  var left = set.length ? Math.min.apply(null, set.map(function (f) { return f.x; })) : 0;
+  frames.filter(function (f) { return !f.stop && f.x == null; }).forEach(function (f, i) {
+    f.x = left + i * (W + GAP); f.y = floor; f.s = 1; f.a = WOBBLE[i % WOBBLE.length];
+  });
+  var box = { x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9 };
+  frames.forEach(function (f) {
+    if (f.stop) return;
+    var r = Math.hypot(W, H) / 2 * f.s;
+    box.x0 = Math.min(box.x0, f.x - r); box.x1 = Math.max(box.x1, f.x + r);
+    box.y0 = Math.min(box.y0, f.y - r); box.y1 = Math.max(box.y1, f.y + r);
+  });
+  // 関係のあるスライドを結ぶ線（LAYOUT.lines）。カメラが引いている間だけ見える
+  var routes = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  routes.setAttribute('class', 'routes');
+  routes.innerHTML = (LAYOUT.lines || []).map(function (l) {
+    var a = byKey[l[0]], b = byKey[l[1]];
+    return a && b ? '<path class="route" d="M' + a.x + ',' + a.y + ' L' + b.x + ',' + b.y + '"/>' : '';
+  }).join('');
+  world.appendChild(routes);
+  var whole = { x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2, w: box.x1 - box.x0, h: box.y1 - box.y0 };
+
+  // スライドを表示している間続く動きを付ける。設定のキーはPDFのページ番号である
+  function ambient(page, svg, els) {
+    if (!svg) return;
+    var NS = 'http://www.w3.org/2000/svg', pdf = (svg.innerHTML.match(/id="p(\d+)-/) || [])[1], R = svg.getCTM();
+    function inBox(b, r, pad) { return Math.abs(b.x - r[0]) <= pad && Math.abs(b.y - r[1]) <= pad && Math.abs(b.width - r[2]) <= pad && Math.abs(b.height - r[3]) <= pad; }
+    function near(a, b) { return Math.abs(a.x - b[0]) <= 8 && Math.abs(a.y - b[1]) <= 8; }
+    // 赤い枠と、設定した枠
+    els.forEach(function (el) {
+      var b = el.getBBox(), red = el.querySelector('[stroke^="rgb(100%, 34.1"]') && el.firstElementChild.tagName === 'g';
+      if (red || ((LAYOUT.breathe || {})[pdf] || []).some(function (r) { return inBox(b, r, 12); })) el.classList.add('breathe');
+    });
+    // 「・・・」の点
+    ((LAYOUT.dots || {})[pdf] || []).forEach(function (r) {
+      els.filter(function (el) { var b = el.getBBox(); return b.x >= r[0] && b.y >= r[1] && b.x + b.width <= r[0] + r[2] && b.y + b.height <= r[1] + r[3]; })
+        .sort(function (a, b) { return a.getBBox().x - b.getBBox().x; })
+        .forEach(function (el, i) { el.classList.add('dot3'); el.style.setProperty('--i', i); });
+    });
+    // 端末のカーソル
+    ((LAYOUT.cursor || {})[pdf] || []).forEach(function (r) {
+      var c = document.createElementNS(NS, 'rect');
+      c.setAttribute('class', 'cursor blink');
+      c.setAttribute('x', r[0]); c.setAttribute('y', r[1]); c.setAttribute('width', r[2]); c.setAttribute('height', r[3]);
+      svg.appendChild(c);
+    });
+    // 矢印の上を流れる点。矢印は線の両端の位置（from、to）で指定する。durは1周の秒数、atは1周のうち点が流れる区間（0〜1）
+    var list = (LAYOUT.flow || {})[pdf] || [];
+    if (!list.length || !R) return;
+    var paths = Array.prototype.map.call(page.querySelectorAll('.el path[stroke]'), function (path) {
+      var m = R.inverse().multiply(path.getCTM()), len = path.getTotalLength();
+      function pt(l) { var q = path.getPointAtLength(l); return new DOMPoint(q.x, q.y).matrixTransform(m); }
+      return { path: path, a: pt(0), b: pt(len), k: Math.hypot(m.a, m.b) };
+    });
+    list.forEach(function (fl, n) {
+      var hit = paths.filter(function (p) { return (near(p.a, fl.from) && near(p.b, fl.to)) || (near(p.a, fl.to) && near(p.b, fl.from)); })[0];
+      if (!hit) return;
+      var rev = near(hit.a, fl.to), at = fl.at || [0, 1], dur = (fl.dur || 2.4) + 's', id = 'flow-' + pdf + '-' + n;
+      var c = document.createElementNS(NS, 'circle'), s0 = rev ? 1 : 0, s1 = rev ? 0 : 1;
+      hit.path.id = hit.path.id || id;
+      c.setAttribute('class', 'flow-dot');
+      c.setAttribute('r', (fl.r || 6) / hit.k);
+      c.setAttribute('fill', hit.path.getAttribute('stroke'));
+      c.innerHTML = '<animateMotion dur="' + dur + '" repeatCount="indefinite" calcMode="linear" keyPoints="' + [s0, s0, s1, s1].join(';') +
+        '" keyTimes="0;' + at[0] + ';' + at[1] + ';1"><mpath href="#' + hit.path.id + '"/></animateMotion>' +
+        (at[0] > 0 ? '<animate attributeName="opacity" dur="' + dur + '" repeatCount="indefinite" calcMode="discrete" values="0;1;0" keyTimes="0;' + at[0] + ';' + at[1] + '"/>' :
+          at[1] < 1 ? '<animate attributeName="opacity" dur="' + dur + '" repeatCount="indefinite" calcMode="discrete" values="1;0" keyTimes="0;' + at[1] + '"/>' : '');
+      // 線が自分の変形を持つときは、点にも同じ変形をかける
+      var holder = document.createElementNS(NS, 'g');
+      if (hit.path.getAttribute('transform')) holder.setAttribute('transform', hit.path.getAttribute('transform'));
+      holder.appendChild(c);
+      hit.path.parentNode.appendChild(holder);
+    });
+  }
+
+  // ページの中の「今ここ」を示す要素に、表示している間も続く動きを付ける
+  function decorate(page) {
+    var svg = page.querySelector('svg'), els = Array.prototype.slice.call(page.querySelectorAll('.el'));
+    // キャンバス全体に重ねるページは、背景を外してキャンバスを見せる
+    if (page.parentNode.classList.contains('stop')) els.forEach(function (el) {
+      var b = el.getBBox();
+      if (b.width * b.height > AREA * 0.9) el.style.display = 'none';
+    });
+    // 左右の中央へ寄せる要素（自己紹介だけのページ）
+    // LAYOUT.profile.splitに高さを2つ書くと、見出し、左の列、右の列に分けて画面の幅を使う
+    Array.prototype.forEach.call(page.querySelectorAll('.center-x'), function (g) {
+      var split = (LAYOUT.profile || {}).split, NS = 'http://www.w3.org/2000/svg';
+      if (split) {
+        var kids = Array.prototype.slice.call(g.children).map(function (c) { return { c: c, b: c.getBBox() }; });
+        var left = kids.filter(function (k) { return k.b.y >= split[0] && k.b.y < split[1]; });
+        var right = kids.filter(function (k) { return k.b.y >= split[1]; });
+        if (left.length && right.length) {
+          var col = document.createElementNS(NS, 'g');
+          right.forEach(function (k) { col.appendChild(k.c); });
+          g.appendChild(col);
+          var r = col.getBBox(), ly = Math.min.apply(null, left.map(function (k) { return k.b.y; }));
+          col.setAttribute('transform', 'translate(' + (W / 2 + 40 - r.x) + ',' + (ly - r.y) + ')');
+        }
+      }
+      var b = g.getBBox(), k = split ? Math.min((W - 140) / b.width, (H - 120) / b.height, 1.25) : 1;
+      g.setAttribute('transform', 'translate(' + (W / 2 - (b.x + b.width / 2) * k) + ',' + (split ? H / 2 - (b.y + b.height / 2) * k : 0) + ') scale(' + k + ')');
+    });
+    // 進み具合の丸のうち今いる段階（水色の輪が付いた丸）を脈打たせる
+    Array.prototype.forEach.call(page.querySelectorAll('.el path[stroke^="rgb(36.859131%"]'), function (path) {
+      var b = path.closest('.el').getBBox();
+      if (b.width < 14 || b.width > 34 || Math.abs(b.width - b.height) > 3 || b.y > 90) return;
+      var cx = b.x + b.width / 2, cy = b.y + b.height / 2;
+      page.dataset.dot = cx + ',' + cy;
+      els.forEach(function (el) {
+        var q = el.getBBox();
+        if (q.width > 40 || q.height > 40 || Math.abs(q.x + q.width / 2 - cx) > 4 || Math.abs(q.y + q.height / 2 - cy) > 4) return;
+        el.classList.add('beat');
+        el.style.setProperty('--o', cx + 'px ' + cy + 'px');
+      });
+      var ring = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      ring.setAttribute('class', 'ripple');
+      ring.setAttribute('cx', cx); ring.setAttribute('cy', cy); ring.setAttribute('r', b.width / 2);
+      ring.style.transformOrigin = cx + 'px ' + cy + 'px';
+      svg.appendChild(ring);
+    });
+    // 要素の少ないページにある縦長の水色の要素は端末のカーソルなので点滅させる
+    if (els.length < 40) els.forEach(function (el) {
+      var c = el.firstElementChild, b = el.getBBox();
+      if ((c.getAttribute('fill') || '').indexOf('rgb(36.859131%') === 0 && b.height > 40 && b.width < b.height) el.classList.add('blink');
+    });
+    ambient(page, svg, els);
+    // 上の進み具合の表示（見出しより上で右側にある要素）に印を付ける
+    els.forEach(function (el) {
+      var q = el.getBBox();
+      if (q.width && q.x >= 330 && q.y + q.height <= 135) el.classList.add('head');
+    });
+  }
+
+  function thumbOf(pageIndex) { return 'thumbs/p' + String(PAGES[pageIndex].pdf).padStart(2, '0') + '.jpg'; }
+  frames.forEach(function (f, fi) {
+    var d = document.createElement('div');
+    d.className = f.stop ? 'stop' : 'frame' + (f.live ? ' live' : '') + (f.track ? ' keep' : '');
+    if (!f.stop) d.style.transform = 'translate(' + f.x + 'px,' + f.y + 'px) rotate(' + f.a + 'deg) scale(' + f.s + ')';
+    if (!f.live && !f.stop) {
+      f.thumb = document.createElement('img');
+      f.thumb.className = 'thumb';
+      f.thumb.src = thumbOf(f.pages[0]);
+      d.appendChild(f.thumb);
+      f.pages.forEach(function (i) { new Image().src = thumbOf(i); });
+    }
+    f.pageEls = f.pages.map(function (i) {
+      var p = document.createElement('div');
+      p.className = 'page';
+      p.innerHTML = PAGES[i].html || PAGES[i].svg;
+      d.appendChild(p);
+      return p;
+    });
+    d.addEventListener('click', function (e) {
+      if (!overview) return;
+      e.stopPropagation();
+      show(f.first, true);
+    });
+    (f.stop ? document.getElementById('overlay') : world).appendChild(d);
+    f.el = d;
+    f.step = 0;
+    // 差し込んだページ（htmlを持つページ）は、表示と台本の位置に合わせて自分で動く
+    f.own = PAGES[f.pages[0]].html ? PAGES[f.pages[0]] : null;
+    if (f.timeline) { TIMELINE.init(f.pageEls[0], f.timeline); TIMELINE.apply(f.pageEls[0], 0, false); }
+    else f.pageEls[0].classList.add('on');
+    f.pageEls.forEach(decorate);
+    // 進み具合の点を持たないページには、直前の点を持つページの上の表示の写しを入れる。段が進んだように見せない
+    if (f.track) f.pageEls.forEach(function (p, n) {
+      var src = null, i;
+      if (p.dataset.dot) return;
+      for (i = n - 1; i >= 0 && !src; i--) if (f.pageEls[i].dataset.dot) src = f.pageEls[i];
+      if (src) Array.prototype.forEach.call(src.querySelectorAll('.el.head'), function (el) {
+        var c = el.cloneNode(true);
+        c.setAttribute('class', 'el head' + (el.classList.contains('beat') ? ' beat' : ''));
+        p.querySelector('svg').appendChild(c);
+      });
+      if (src && src.querySelector('.ripple')) p.querySelector('svg').appendChild(src.querySelector('.ripple').cloneNode(true));
+    });
+    f.pageEls.forEach(function (p, n) { var spec = REVEAL[PAGES[f.pages[n]].pdf]; if (spec && !f.timeline && !f.own) stage(p, spec, PAGES[f.pages[n]].cont); });
+  });
+
+  // カメラ。kは「スライド1枚が画面に収まる倍率」を1とした拡大率
+  var cam = { x: 0, y: 0, a: 0, k: 1 };
+  function fit() { return Math.min(innerWidth / W, innerHeight / H); }
+  function overviewK() { return Math.min(innerWidth / whole.w, innerHeight / whole.h) * 0.97 / fit(); }
+  function render() {
+    // 章の円と名前と道筋は、スライドに寄っている間は意味の分からない模様になるので、引いている間だけ出す
+    routes.style.opacity = Math.max(0, Math.min(1, (0.32 - cam.k) / 0.14));
+    frames.forEach(function (f) {
+      if (f.fade) f.el.style.opacity = Math.max(0, Math.min(1, (f.s * cam.k - 0.1) / 0.3));
+    });
+    document.getElementById('overlay').style.transform = 'translate(-50%,-50%) scale(' + fit() + ')';
+    world.style.transform = 'translate(' + (innerWidth / 2) + 'px,' + innerHeight / 2 + 'px) scale(' + fit() * cam.k +
+      ') rotate(' + -cam.a + 'deg) translate(' + -cam.x + 'px,' + -cam.y + 'px)';
+  }
+  window.addEventListener('resize', function () {
+    if (cur >= 0 && frames[seq[cur].f].stop && !flight) cam.k = overviewK();
+    render();
+  });
+  function ease(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+  function smooth(t) { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+
+  var flight = null;
+  function endFlight() {
+    if (!flight) return;
+    cancelAnimationFrame(flight.raf);
+    var done = flight.done;
+    flight = null;
+    done();
+  }
+  // far: 章をまたぐ移動。全体が見えるまで引いてから次へ寄る
+  function fly(to, far, done, ms) {
+    endFlight();
+    var from = { x: cam.x, y: cam.y, a: cam.a, k: cam.k };
+    var da = ((to.a - from.a) % 360 + 540) % 360 - 180;
+    var dur = ms || (far ? 2800 : 1000), t0 = performance.now(), ko = overviewK();
+    viewport.classList.add('flying');
+    viewport.classList.remove('rest');
+    flight = {
+      done: function () {
+        cam = { x: to.x, y: to.y, a: to.a, k: to.k };
+        render();
+        done();
+      }
+    };
+    (function tick(now) {
+      var t = Math.min(1, (now - t0) / dur), e = ease(t);
+      var x = lerp(from.x, to.x, e), y = lerp(from.y, to.y, e), k = Math.exp(lerp(Math.log(from.k), Math.log(to.k), e));
+      if (far) {
+        var w = smooth(t / 0.36) * smooth((1 - t) / 0.36);
+        x = lerp(x, whole.x, w * 0.92); y = lerp(y, whole.y, w * 0.92);
+        k = Math.exp(lerp(Math.log(k), Math.log(ko), w));
+        viewport.classList.toggle('dim', t > 0.22 && t < 0.7);
+      } else if (!ms) {
+        k *= 1 - 0.3 * Math.sin(Math.PI * e);
+      }
+      cam = { x: x, y: y, a: from.a + da * e, k: k };
+      render();
+      if (t < 1) flight.raf = requestAnimationFrame(tick); else endFlight();
+    })(t0);
+  }
+  // 段階を付けて出す要素を決める（LAYOUT.reveal）。段は順に並べた配列で、1つの段は
+  // "red"（赤い枠を線で描く）、"arrow"（赤い矢印を枠の側から伸ばす）、[x, y, 幅, 高さ]（その範囲の要素をフェードで出す）、
+  // {box, how, gap, red}（howにtypeを書くと文字を1つずつ打つ。gapは次の段までの秒数。redを書くと範囲の中の赤い枠も一緒に出す）のどれかである
+  function stage(page, spec, cont) {
+    var RED = '[stroke^="rgb(100%, 34.1"], [fill^="rgb(100%, 34.1"]';
+    // 続きのページでは、前のページから残っている要素は動かさない
+    var els = Array.prototype.slice.call(page.querySelectorAll(cont ? '.el.new' : '.el')).map(function (el) {
+      var b = el.getBBox();
+      return { el: el, b: b, cx: b.x + b.width / 2, cy: b.y + b.height / 2, red: !!el.querySelector(RED), used: false };
+    }).filter(function (it) { return it.b.width * it.b.height < AREA * 0.9 && !it.el.classList.contains('blink'); });
+    var steps = spec.map(function (st) { return typeof st === 'string' ? { pick: st } : Array.isArray(st) ? { box: st } : st; });
+    function take(st, test) {
+      st.items = els.filter(function (it) { return !it.used && test(it) && (it.used = true); });
+    }
+    steps.filter(function (st) { return st.box; }).sort(function (a, b) { return a.box[2] * a.box[3] - b.box[2] * b.box[3]; }).forEach(function (st) {
+      take(st, function (it) { return (!it.red || st.red) && it.b.width * it.b.height <= st.box[2] * st.box[3] * 1.08 && it.cx >= st.box[0] && it.cx <= st.box[0] + st.box[2] && it.cy >= st.box[1] && it.cy <= st.box[1] + st.box[3]; });
+    });
+    steps.forEach(function (st) {
+      if (st.pick === 'red') take(st, function (it) { return it.red && it.el.firstElementChild.tagName === 'g'; });
+      if (st.pick === 'arrow') take(st, function (it) { return it.red && it.el.firstElementChild.tagName !== 'g'; });
+    });
+    var t = 0;
+    steps.forEach(function (st) {
+      if (!st.items.length) return;
+      var how = st.pick ? 'draw' : st.how, glyphs = 0;
+      var x0 = Math.min.apply(null, st.items.map(function (it) { return it.b.x; }));
+      st.items.forEach(function (it) {
+        it.el.classList.add('rv');
+        if (how) it.el.classList.add('rv-' + how);
+        it.el.style.setProperty('--rd', t.toFixed(2) + 's');
+        if (how === 'draw') {
+          // 矢印の線は枠の側（先端）から説明の側へ伸ばす。矢印の先は線と同時に出す
+          var line = st.pick === 'arrow' && it.b.width * it.b.height > 1600;
+          if (st.pick === 'red' || line) Array.prototype.forEach.call(it.el.querySelectorAll('path[stroke]'), function (path) { path.setAttribute('pathLength', 1); });
+          if (line) it.el.classList.add('rv-back');
+        }
+        if (how === 'type') Array.prototype.forEach.call(it.el.querySelectorAll('use'), function (u) { u.style.setProperty('--gi', glyphs++); });
+      });
+      if (how === 'type') Array.prototype.forEach.call(page.querySelectorAll('.blink'), function (c) {
+        c.style.setProperty('--tw', (c.getBBox().x - x0) + 'px');
+        c.style.setProperty('--tn', glyphs);
+        c.style.setProperty('--td', t.toFixed(2) + 's');
+      });
+      t += st.gap != null ? st.gap : how === 'type' ? glyphs * 0.06 + 0.25 : st.pick === 'red' ? 0.45 : 0.35;
+    });
+    page.rv = true;
+  }
+  // 段階を付けて出す。baseは最初の段を出すまでの秒数
+  function reveal(page, base) {
+    page.style.setProperty('--rv0', base + 's');
+    page.classList.remove('rv-wait', 'rv-go');
+    void page.offsetWidth;
+    page.classList.add('rv-go');
+  }
+
+  // 枠の中の段階を切り替える。animateのときは増えた要素を強調して出す
+  function setStep(f, step, animate, forward) {
+    if (f.timeline) {
+      TIMELINE.apply(f.pageEls[0], step, animate);
+    } else {
+      var before = f.pageEls[f.step], page = f.pageEls[step];
+      f.pageEls.forEach(function (p, n) { p.className = n === step ? 'page on' : 'page'; });
+      if (f.thumb) f.thumb.src = thumbOf(f.pages[step]);
+      if (f.track) progress(f, step, animate && forward);
+      if (animate && before !== page) {
+        // 前のページを下に出したまま、新しいページを1枚の層として上にフェードで重ねる
+        before.classList.add('below');
+        void page.offsetWidth;
+        page.classList.add('enter');
+        setTimeout(function () { before.classList.remove('below'); page.classList.remove('enter'); }, 750);
+        if (page.rv && forward) reveal(page, 0.45);
+      }
+    }
+    f.step = step;
+  }
+
+  // 通った段の点を残して、前の点から今の点まで線を伸ばす。線が伸びるのは新しい点へ進んだときだけである
+  function progress(f, step, grow) {
+    var dots = [], svg = f.pageEls[step].querySelector('svg'), old = svg.querySelector('.prog');
+    f.pageEls.slice(0, step + 1).forEach(function (p) {
+      if (p.dataset.dot && dots.indexOf(p.dataset.dot) < 0) dots.push(p.dataset.dot);
+    });
+    if (old) old.remove();
+    var own = f.pageEls[step].dataset.dot;
+    grow = grow && own && !f.pageEls.slice(0, step).some(function (p) { return p.dataset.dot === own; });
+    var g = document.createElementNS('http://www.w3.org/2000/svg', 'g'), out = '';
+    g.setAttribute('class', 'prog');
+    dots.forEach(function (d, i) {
+      var a = dots[i - 1] && dots[i - 1].split(','), b = d.split(',');
+      if (a) out += '<line class="prog-line' + (grow && i === dots.length - 1 ? ' grow' : '') + '" pathLength="1" x1="' + a[0] + '" y1="' + a[1] + '" x2="' + b[0] + '" y2="' + b[1] + '"/>';
+      if (i < dots.length - 1) out += '<circle class="prog-dot" cx="' + b[0] + '" cy="' + b[1] + '" r="6"/>';
+    });
+    g.innerHTML = out;
+    svg.appendChild(g);
+  }
+
+  // 枠fの中の範囲r（[x, y, 幅, 高さ]）に重なる箱の位置と大きさ
+  function at(f, r, o) {
+    var th = f.a * Math.PI / 180, lx = (r[0] + r[2] / 2 - W / 2) * f.s, ly = (r[1] + r[3] / 2 - H / 2) * f.s;
+    return { opacity: o, width: r[2] * f.s + 'px', height: r[3] * f.s + 'px', borderWidth: 4 * f.s + 'px', borderRadius: 10 * f.s + 'px',
+      transform: 'translate(' + (f.x + lx * Math.cos(th) - ly * Math.sin(th)) + 'px,' + (f.y + lx * Math.sin(th) + ly * Math.cos(th)) + 'px) rotate(' + f.a + 'deg) translate(-50%,-50%)' };
+  }
+  // 着いたページの箱を順に示す（LAYOUT.focus）。箱の外を暗くして輪郭を出す。5つ目の値は輪郭の色で、[ダークの色, ライトの色]の組でも書ける
+  function focus(f, pdf) {
+    var list = (LAYOUT.focus || {})[pdf] || [], light = document.documentElement.dataset.theme === 'light';
+    if (!list.length) return;
+    // 暗くする層は1枚だけにして、箱の位置の穴と輪郭だけを順に入れ替える。箱から箱へ移る間も外の暗さは変わらない
+    var el = document.createElement('div'), a = at(f, [0, 0, W, H], 1), id = 'focus-' + pdf, holes = '', lines = '';
+    list.forEach(function (r, n) {
+      var color = r[4] || ['#5eead4', '#0d9488'], box = ' x="' + r[0] + '" y="' + r[1] + '" width="' + r[2] + '" height="' + r[3] + '" rx="8" opacity="0"';
+      holes += '<rect class="hole"' + box + ' fill="#000"/>';
+      lines += '<rect class="hole"' + box + ' fill="none" stroke-width="4" stroke="' + (typeof color === 'string' ? color : color[light ? 1 : 0]) + '"/>';
+    });
+    el.className = 'ghost dim';
+    el.style.width = a.width; el.style.height = a.height; el.style.transform = a.transform;
+    el.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="100%"><mask id="' + id + '"><rect width="' + W + '" height="' + H + '" fill="#fff"/>' + holes +
+      '</mask><rect class="shade" width="' + W + '" height="' + H + '" mask="url(#' + id + ')"/>' + lines + '</svg>';
+    world.appendChild(el);
+    focusing.push(el);
+    var total = 300 + list.length * 700 + 300;
+    el.animate([{ opacity: 0 }, { opacity: 1, offset: 300 / total }, { opacity: 1, offset: 1 - 300 / total }, { opacity: 0 }], { duration: total, delay: 200, fill: 'both' }).onfinish = function () { el.remove(); };
+    Array.prototype.forEach.call(el.querySelectorAll('.hole'), function (h, k) {
+      var n = k % list.length;
+      h.animate([{ opacity: 0 }, { opacity: 1, offset: 0.3 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }], { duration: 1000, delay: 200 + n * 700, fill: 'both' });
+    });
+  }
+  var focusing = [];
+  // 元のスライドの箱が、行き先のスライドの対応する箱へ移る（LAYOUT.ghosts）。同じものだと分かるようにする
+  function ghosts(pdf, dur) {
+    (LAYOUT.ghosts || []).forEach(function (g) {
+      var from = byKey[g.src], to = byKey[g.dst];
+      if (g.dst !== pdf || !from || !to) return;
+      g.pairs.forEach(function (pair, n) {
+        var el = document.createElement('div'), a0 = at(from, pair[0], 0), a1 = at(from, pair[0], 1), b1 = at(to, pair[1], 1), b0 = at(to, pair[1], 0);
+        el.className = 'ghost fly';
+        el.style.borderColor = g.color || '#5eead4';
+        a1.offset = 0.1; b1.offset = 0.8;
+        world.appendChild(el);
+        focusing.push(el);
+        el.animate([a0, a1, b1, b0], { duration: dur + 500, delay: n * 60, easing: 'cubic-bezier(.6,0,.3,1)', fill: 'both' }).onfinish = function () { el.remove(); };
+      });
+    });
+  }
+  var cur = -1, overview = false;
+  // 発表者の画面と同期するための入り口。podiumのapp/deck.jsが使う
+  window.podiumDeck = { count: seq.length, index: function () { return cur; }, go: function (n, animate) { show(n, animate); }, onchange: null };
+  // 台本の位置を、表示している差し込んだページへ渡す
+  // 差し込んだページが使える道具。flyはカメラを移し、wholeはキャンバス全体が見える位置、framesは各スライドの位置を返す
+  var tools = {
+    fly: function (to, done) { fly(to, false, done || function () {}); },
+    whole: function () { return { x: whole.x, y: whole.y, a: 0, k: overviewK() }; },
+    frames: function () { return frames.filter(function (f) { return !f.stop; }).map(function (f) { return { x: f.x, y: f.y, a: f.a, s: f.s }; }); },
+    cam: function (c) { if (c) { cam = c; render(); } return cam; },
+    dim: function (on) { viewport.classList.toggle('dim', on); }
+  };
+  window.podiumDeck.onnotes = function (m) {
+    var f = cur >= 0 && frames[seq[cur].f];
+    if (f && f.own && f.own.notes && f.el.classList.contains('cur')) f.own.notes(f.pageEls[0], m, tools);
+    lastNotes = m;
+  };
+  var lastNotes = null, finale = 0;
+  function show(n, animate) {
+    n = Math.max(0, Math.min(seq.length - 1, n));
+    if (n === cur && !overview) return;
+    endFlight();
+    clearTimeout(finale);
+    focusing.forEach(function (el) { el.remove(); });
+    focusing = [];
+    var from = seq[cur], to = seq[n], f = frames[to.f];
+    var same = from && from.f === to.f && !overview;
+    var old = from && frames[from.f];
+    if (old && old !== f && old.own && old.own.leave) old.own.leave(old.pageEls[0], tools, n > cur);
+    // 段階を付けて出す途中で離れたページは、全部が出た状態に戻す
+    if (old && old !== f) old.pageEls.forEach(function (p) { p.classList.remove('rv-wait'); });
+    // キャンバス全体を見せるページは、離れるときの動きが終わってから隠す
+    frames.forEach(function (g) {
+      if (!g.stop) return;
+      clearTimeout(g.hide);
+      if (g === f) g.el.classList.add('show');
+      else if (g === old && animate) g.hide = setTimeout(function () { g.el.classList.remove('show'); }, 1200);
+      else g.el.classList.remove('show');
+    });
+    var wasOverview = overview;
+    overview = false;
+    viewport.classList.remove('overview');
+    cur = n;
+    history.replaceState(null, '', location.search + '#' + (n + 1));
+    if (window.podiumDeck.onchange) window.podiumDeck.onchange();
+    if (same) { setStep(f, to.s, animate, n > seq.indexOf(from)); return; }
+    // 履歴のページへ先へ進んで入るときは、着いてから軸を引いて最初の項目を出す
+    var intro = f.timeline && animate && to.s === 0 && from && n > seq.indexOf(from);
+    if (intro) TIMELINE.apply(f.pageEls[0], -1, false); else setStep(f, to.s, false);
+    var target = !f.stop ? { x: f.x, y: f.y, a: f.a, k: 1 / f.s } : f.own && f.own.cam ? f.own.cam(tools) : tools.whole();
+    // 着いてから段階を付けて出すページは、先へ進んで入るときだけ要素を隠しておく
+    var forward = animate && from && n > seq.indexOf(from), page = f.pageEls[f.timeline ? 0 : to.s];
+    if (page.rv && !f.track) { page.classList.remove('rv-wait', 'rv-go'); if (forward) page.classList.add('rv-wait'); }
+    frames.forEach(function (g) { g.el.classList.toggle('target', g === f); });
+    function arrive() {
+      frames.forEach(function (g) { g.el.classList.toggle('cur', g === f); });
+      viewport.classList.remove('dim');
+      // キャンバス全体を見せている間は、軽い画像のまま全部のスライドを出す
+      viewport.classList.toggle('flying', f.stop);
+      viewport.classList.toggle('rest', !f.stop);
+      if (intro) setStep(f, 0, true);
+      if (page.rv && !f.track && forward) reveal(page, 0.15);
+      if (forward && !f.timeline && !f.stop) focus(f, PAGES[f.pages[to.s]].pdf);
+      if (f.own && f.own.enter) f.own.enter(f.pageEls[0], !!animate, tools);
+      if (f.own && f.own.notes && lastNotes) f.own.notes(f.pageEls[0], lastNotes, tools);
+    }
+    if (animate) {
+      var far = !wasOverview && from && frames[from.f].chapter !== f.chapter;
+      if (forward && !f.timeline && !f.stop) ghosts(PAGES[f.pages[to.s]].pdf, 1000);
+      // 最後のページ（LAYOUT.finale）へは、キャンバス全体まで引いて全部のスライドを見せてから寄る
+      if (forward && String(LAYOUT.finale) === String(f.key)) {
+        fly(tools.whole(), false, function () { finale = setTimeout(function () { fly(target, false, arrive, 1000); }, 400); }, 1300);
+      } else fly(target, far, arrive);
+    } else {
+      cam = target;
+      render();
+      arrive();
+    }
+  }
+  function next() { show(cur + 1, true); }
+  function prev() { show(cur - 1, true); }
+  function toggleOverview() {
+    if (overview) { show(cur, true); return; }
+    overview = true;
+    viewport.classList.add('overview');
+    fly({ x: whole.x, y: whole.y, a: 0, k: overviewK() }, false, function () {});
+  }
+
+  document.addEventListener('keydown', function (e) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    switch (e.key) {
+      case 'ArrowRight': case 'ArrowDown': case 'PageDown': case ' ': case 'Enter': next(); break;
+      case 'ArrowLeft': case 'ArrowUp': case 'PageUp': case 'Backspace': prev(); break;
+      case 'Home': show(0, false); break;
+      case 'End': show(seq.length - 1, false); break;
+      case 'o': case 'O': case 'Escape': toggleOverview(); break;
+      case 'f': case 'F':
+        if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen();
+        break;
+      default: return;
+    }
+    e.preventDefault();
+  });
+  // 画面の左3割のクリックで戻り、それ以外で進む。全体表示の間はスライドのクリックでそこへ移る
+  document.addEventListener('click', function (e) {
+    if (overview) { toggleOverview(); return; }
+    if (e.clientX < innerWidth * 0.3) prev(); else next();
+  });
+
+  function fromHash() { return (parseInt(location.hash.slice(1), 10) || 1) - 1; }
+  window.addEventListener('hashchange', function () { if (fromHash() !== cur) show(fromHash(), false); });
+  show(fromHash(), false);
+  if (cur === 0 && !frames[0].timeline) {
+    // 最初の表示だけフェードで出す
+    frames[0].pageEls[0].classList.add('enter');
+  }
+})();
+</script>
+<script src="theme.js"></script>
+</body>
+</html>

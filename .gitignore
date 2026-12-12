@@ -1,5 +1,9 @@
 # 登壇ごとの設定とスライドは、完成するまでgitで管理しない
 decks/*/
+# 完成したスライドのHTMLだけを管理する。設定と台本の場所は管理しない
+!decks/agent-factory/
+decks/agent-factory/*
+!decks/agent-factory/slides/
 node_modules/
 .DS_Store
 # Even G2の画面のキーと、Even Hubのパッケージ
