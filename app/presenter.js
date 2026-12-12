@@ -50,8 +50,6 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
     setInterval(draw, 250);
     return {
       toggle: toggle,
-      // 最初にスライドを進めたときに自動で始める。一時停止した後は自動で再開しない
-      startOnce: function () { if (!s.since && !s.base) toggle(); },
       reset: function () { s.base = 0; s.since = null; save("timer", s); draw(); },
     };
   })();
@@ -100,11 +98,9 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
   var blocks = [], first = [], block = 0, shift = 0, follower = null, scrolled = -1, source = "", seps = [];
 
   function sendGo(animate) { channel.postMessage({ type: "go", n: cur, count: count, animate: animate }); }
-  // byUserはスライドを進める操作と音声での送りのときに付ける。そのときだけタイマーを自動で始める
-  function goto(n, animate, byUser) {
+  function goto(n, animate) {
     n = Math.max(0, count ? Math.min(count - 1, n) : n);
     if (n === cur) return;
-    if (byUser && n > cur) timer.startOnce();
     cur = n;
     sendGo(animate);
     render();
@@ -131,7 +127,6 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
       showLink();
       // 閲覧者の画面で直接進めたときと、発表者の画面を読み込み直したときは、閲覧者の画面の位置に合わせる
       if ((m.type === "at" || (m.type === "ready" && adopt)) && m.n !== cur) {
-        if (m.type === "at" && m.n > cur) timer.startOnce();
         cur = m.n;
       }
       adopt = false;
@@ -480,7 +475,7 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
   // 聞き取りでブロックbへ進む。節が変わったら、変わった節の数だけスライドも進める
   function follow(b) {
     var d = blocks[b].section - blocks[block].section;
-    if (d > 0) goto(count ? Math.min(count - 1, cur + d) : cur + d, true, true);
+    if (d > 0) goto(count ? Math.min(count - 1, cur + d) : cur + d, true);
     setBlock(b);
   }
   // 聞き取った文で台本を進める
@@ -552,17 +547,17 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
 
   // ---- 操作 ----
   $("prev").addEventListener("click", function () { goto(cur - 1, true); });
-  $("forward").addEventListener("click", function () { goto(cur + 1, true, true); });
+  $("forward").addEventListener("click", function () { goto(cur + 1, true); });
   // スライドのクリックは閲覧者の画面と同じにする。左3割で戻り、それ以外で進む
   $("stage").addEventListener("click", function (e) {
     var r = this.getBoundingClientRect();
-    goto(cur + (e.clientX - r.left < r.width * 0.3 ? -1 : 1), true, true);
+    goto(cur + (e.clientX - r.left < r.width * 0.3 ? -1 : 1), true);
   });
-  $("upnext").addEventListener("click", function () { goto(cur + 1, true, true); });
+  $("upnext").addEventListener("click", function () { goto(cur + 1, true); });
   document.addEventListener("keydown", function (e) {
     if (e.metaKey || e.ctrlKey || e.altKey || e.target.tagName === "INPUT" || e.target.isContentEditable || $("settings").open) return;
     switch (e.key) {
-      case "ArrowRight": case "PageDown": case " ": case "Enter": goto(cur + 1, true, true); break;
+      case "ArrowRight": case "PageDown": case " ": case "Enter": goto(cur + 1, true); break;
       case "ArrowLeft": case "PageUp": case "Backspace": goto(cur - 1, true); break;
       case "Home": goto(0, false); break;
       case "End": if (count) goto(count - 1, false); break;
