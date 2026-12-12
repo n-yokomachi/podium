@@ -2,9 +2,9 @@
 // 今いる項目の画像は点の真上に出す。文字と画像はPDFの要素で、build.pyがpages/に書き出したものを使う。
 var TIMELINE = (function () {
   var NS = 'http://www.w3.org/2000/svg';
+  var SEG = 0.42;                       // 項目1つ分を進む秒数
   var XA = 170, XB = 1270, AY = 520;   // 時間軸の左端・右端・高さ
   var CARD_Y = 86, CARD_H = 292;       // 画像の上端と高さ
-  var SEG = 0.42;                       // 項目1つ分を進む秒数
 
   function make(tag, attrs, parent) {
     var e = document.createElementNS(NS, tag);

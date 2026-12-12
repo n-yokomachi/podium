@@ -1,7 +1,7 @@
 """CanvaのPDFから、カメラが移動するスライドのHTMLを作る。
 
 使い方: python3 build.py <PDF> <出力先のフォルダ> [--chapters 1,6,13] [--timeline 2,3,4] [--layout 設定.json] [--title 題名] [--insert 4:フォルダ]
-pdftocairoとpdftoppm（poppler）が要る。出力先にindex.html、timeline.js、pages/、thumbs/を書く。
+pdftocairoとpdftoppm（poppler）が要る。出力先にindex.html、timeline.js、theme.js、pages/、thumbs/を書く。
 
 - 各ページはPDFのベクターのまま使う。前のページに無い要素にclass="new"を付け、
   前のページと要素の多くが同じページ（要素が増えていく続きのページ）にcontを付ける。
@@ -212,6 +212,7 @@ def main(pdf, dest, title):
     dest.mkdir(parents=True, exist_ok=True)
     (dest / "index.html").write_text((here / "index.html").read_text().replace("{{TITLE}}", html.escape(title)).replace("{{LAYOUT}}", json.dumps(LAYOUT, ensure_ascii=False)))
     shutil.copy(here / "timeline.js", dest / "timeline.js")
+    shutil.copy(here / "theme.js", dest / "theme.js")
     out = dest / "pages"
     out.mkdir(exist_ok=True)
     for f in out.glob("p*.js"):
@@ -254,7 +255,8 @@ def main(pdf, dest, title):
         full = [sig(c) for c in items]
         shape = [sig(c, drop_fill=True) for c in items]
         # 前に出たページと同じ内容のページは、枠を作らず元の枠へ戻る移動にする
-        same = seen.get(tuple(full))
+        # 設定のsameに書いたページは、内容が少し違っていても元のページの枠へ戻る
+        same = seen.get(tuple(full)) or SAME.get(str(p))
         if same:
             flush(set(), set())
             (out / f"p{p:02d}.js").write_text(f"PAGES.push({{pdf:{p},chapter:{chapter},dup:{same}}});\n")
@@ -324,5 +326,6 @@ if __name__ == "__main__":
     LAYOUT = json.loads(a.layout.read_text()) if a.layout else {}
     STACK = [tuple(r) for r in LAYOUT.get("stack", [])]
     WHOLE = set(LAYOUT.get("whole", []))
+    SAME = LAYOUT.get("same", {})
     INSERT = [(int(v.split(":", 1)[0]), Path(v.split(":", 1)[1]).expanduser().resolve()) for v in a.insert]
     main(a.pdf, a.dest, a.title or Path(a.pdf).stem)

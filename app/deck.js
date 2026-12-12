@@ -1,5 +1,5 @@
 // スライドのHTMLに差し込むスクリプト。発表者の画面の指示でスライドを動かし、今の位置を知らせる。
-// スライドがwindow.podiumDeck（count、index()、go(n, animate)、onchange、onnotes）を用意していればそれを使う。
+// スライドがwindow.podiumDeck（count、index()、go(n, animate)、onchange、onnotes、themes、theme(name)）を用意していればそれを使う。
 // 無ければ「#番号」のハッシュで動かす。
 (function () {
   if (!("BroadcastChannel" in window)) return;
@@ -21,8 +21,11 @@
       if (deck.index() !== n) deck.go(n, animate);
     } else if (index() !== n) location.hash = "#" + (n + 1);
   }
+  // themesは配色の切り替えに対応しているスライドだけが持つ。発表者の画面は設定の表示に使う
   function tell(type) {
-    channel.postMessage({ type: type, role: role, n: index(), count: deck ? deck.count : null });
+    var themed = !!(deck && deck.themes);
+    channel.postMessage({ type: type, role: role, n: index(), count: deck ? deck.count : null,
+      themes: themed ? deck.themes : null, theme: themed ? deck.theme() : null });
   }
 
   channel.onmessage = function (e) {
@@ -36,6 +39,8 @@
     // 台本の位置。次のスライドの表示は今の台本と対応しないので渡さない
     else if (m.type === "notes" && role !== "next" && deck && deck.onnotes) deck.onnotes(m);
     else if (m.type === "ping" && role === "audience") tell("pong");
+    // 設定で選んだ配色。発表者の画面の中のスライドにも閲覧者の画面にも反映する
+    else if (m.type === "theme" && deck && deck.themes) deck.theme(m.theme);
   };
   // 閲覧者の画面で直接スライドを進めたときも、発表者の画面が追従できるように知らせる
   if (role === "audience") {

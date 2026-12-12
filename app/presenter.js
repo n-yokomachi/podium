@@ -61,8 +61,14 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
   // ---- 設定 ----
   // 題名、持ち時間、スライドのフォルダ、台本のファイルをdeck.jsonに保存する
   var form = $("settings-form"), FIELDS = ["title", "minutes", "slides", "notes", "advance", "voice", "engine"];
+  // スライドの配色はdeck.jsonに書かずに、スライドがブラウザに保存する。スライドが対応しているときだけ選べる
+  var themes = null, theme = null;
+  function themeChoice() { return themes ? form.elements.theme.value : theme; }
   $("gear").addEventListener("click", function () {
     FIELDS.forEach(function (k) { form.elements[k].value = config[k]; });
+    $("theme").disabled = !themes;
+    $("theme").title = themes ? "" : "このスライドは配色の切り替えに対応していません";
+    form.elements.theme.value = theme || "";
     $("settings-error").textContent = "";
     $("check").textContent = "";
     $("settings").showModal();
@@ -72,6 +78,9 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
     e.preventDefault();
     var body = {};
     FIELDS.forEach(function (k) { body[k] = form.elements[k].value; });
+    // 配色は発表者の画面の中のスライドと閲覧者の画面へ知らせて、その場で切り替える。配色だけを変えたときは読み込み直さない
+    if (themeChoice() !== theme) { theme = themeChoice(); channel.postMessage({ type: "theme", theme: theme }); }
+    if (FIELDS.every(function (k) { return String(body[k]) === String(config[k]); })) { $("settings").close(); return; }
     fetch("/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
       .then(function (r) { return r.json(); })
       .then(function (r) {
@@ -114,6 +123,7 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
   channel.onmessage = function (e) {
     var m = e.data;
     if (m.count) count = m.count;
+    if ("themes" in m) { themes = m.themes; theme = m.theme; }
     // 読み込み直したスライドに台本の位置を知らせ直す
     if (m.type === "ready") toldDeck = "";
     if (m.role === "audience") {
