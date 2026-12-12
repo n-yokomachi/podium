@@ -28,7 +28,8 @@
     ".pi-hud div{margin-bottom:16px}",
     ".pi-hud .said{color:#f2fff5}",
     ".pi-hud .rest{opacity:.72}",
-    ".pi-caret{display:inline-block;width:.5em;height:1.05em;margin:0 2px;vertical-align:-.15em;background:currentColor;animation:pi-blink 1s steps(1) infinite}",
+    // 今読んでいる文の先頭の印を点滅させる
+    ".pi-mark{animation:pi-blink 1s steps(1) infinite}",
     "@keyframes pi-blink{50%{opacity:0}}",
     ".pi-glass{position:absolute;left:0;top:0;width:1440px;height:810px;transform-origin:665px 420px;transform:translate(35px,0) scale(1.16);filter:brightness(1.7)}",
     // 明るい配色では文字を濃い色にする
@@ -99,7 +100,7 @@
     return { x: f.x - Math.sin(a) * d, y: f.y + Math.cos(a) * d, a: f.a, k: k };
   }
   function hud(root, m) {
-    var out = '<div>■ <span class="said">' + esc(m.text.slice(0, m.said)) + '</span><i class="pi-caret"></i><span class="rest">' + esc(m.text.slice(m.said)) + "</span></div>";
+    var out = '<div><span class="pi-mark">■</span> <span class="said">' + esc(m.text.slice(0, m.said)) + '</span><span class="rest">' + esc(m.text.slice(m.said)) + "</span></div>";
     if (m.next) out += '<div class="rest">' + esc(m.next) + "</div>";
     root.querySelector(".pi-hud").innerHTML = out;
   }
