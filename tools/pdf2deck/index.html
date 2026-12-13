@@ -29,11 +29,10 @@
   .ghost { position: absolute; left: 0; top: 0; transform-origin: 0 0; box-sizing: border-box; border-style: solid; pointer-events: none; z-index: 5; }
   .ghost.dim { border: 0; }
   .ghost.dim .shade { fill: color-mix(in srgb, var(--pd-bg, #0b0e13) 62%, transparent); }
-  /* 台本の今のブロックで強調する場所。ブロックが変わると穴をフェードで入れ替える */
+  /* 台本の今のブロックで強調する場所。外は暗くせず、場所を光る枠で囲む。ブロックが変わると枠をフェードで入れ替える */
   .ghost.speak, .ghost.speak .hole { transition: opacity .35s ease; }
-  .ghost.speak .shade { fill: color-mix(in srgb, var(--pd-bg, #0b0e13) 62%, transparent); }
-  /* ライトでは背景の色を重ねても差が出ないので、暗い色を重ねる */
-  [data-theme="light"] .ghost.speak .shade { fill: rgba(15, 23, 42, .4); }
+  .ghost.speak .hole { fill: rgba(94, 234, 212, .07); stroke: #5eead4; stroke-width: 2.5; filter: drop-shadow(0 0 5px rgba(94, 234, 212, .9)) drop-shadow(0 0 16px rgba(94, 234, 212, .55)); }
+  [data-theme="light"] .ghost.speak .hole { fill: rgba(13, 148, 136, .08); stroke: #0d9488; filter: drop-shadow(0 0 5px rgba(13, 148, 136, .8)) drop-shadow(0 0 16px rgba(13, 148, 136, .45)); }
   /* 同じ枠の中の切り替え。新しいページを背景ごと1枚の層として前のページの上にフェードで重ねる。
      前のページは下に出したままなので途中で色が抜けない。変わらない要素は同じ位置に重なるので動いて見えない */
   .frame.cur .page.below { visibility: visible; }
@@ -551,8 +550,8 @@
   }
   var focusing = [];
   // 台本の今のブロックで強調する場所を示す。場所は発表者の画面で決めたもので、台本の位置と一緒に届く。
-  // 届いた場所が無いブロックでは何も示さない。箱の外を暗くする層は出したまま、ブロックが変わると箱の位置の穴だけを入れ替える
-  var speaking = null, spoken = null, speakN = 0;
+  // 届いた場所が無いブロックでは何も示さない。外は暗くしない。ほかの場所を読みたい人の邪魔になる
+  var speaking = null, spoken = null;
   function hush() {
     var s = speaking;
     if (!s) return;
@@ -565,18 +564,17 @@
     if (speaking && speaking.key === key) return;
     if (speaking && (speaking.pdf !== pdf || !list.length)) hush();
     if (!list.length) return;
-    var s = speaking, fresh = !s;
-    if (fresh) {
-      var el = document.createElement('div'), a = at(f, [0, 0, W, H], 1), id = 'speak-' + (++speakN);
+    var s = speaking;
+    if (!s) {
+      var el = document.createElement('div'), a = at(f, [0, 0, W, H], 1);
       el.className = 'ghost dim speak';
-      el.style.width = a.width; el.style.height = a.height; el.style.transform = a.transform; el.style.opacity = 0;
-      el.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="100%"><mask id="' + id + '"><rect width="' + W + '" height="' + H + '" fill="#fff"/><g></g></mask>' +
-        '<rect class="shade" width="' + W + '" height="' + H + '" mask="url(#' + id + ')"/></svg>';
+      el.style.width = a.width; el.style.height = a.height; el.style.transform = a.transform;
+      el.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="100%" style="overflow:visible"><g></g></svg>';
       world.appendChild(el);
       s = speaking = { el: el, pdf: pdf, holes: el.querySelector('g') };
     }
     s.key = key;
-    // 前の行と同じ箱はそのまま残す。消してから出し直すと、その箱が一度暗くなる
+    // 前のブロックと同じ箱はそのまま残す
     var keep = {}, want = list.map(function (r) { return r.slice(0, 4).join(','); });
     Array.prototype.forEach.call(s.el.querySelectorAll('.hole'), function (h) {
       if (want.indexOf(h.dataset.box) >= 0 && h.style.opacity !== '0') { keep[h.dataset.box] = true; return; }
@@ -586,14 +584,13 @@
     var added = [];
     list.forEach(function (r, n) {
       if (keep[want[n]]) return;
-      // 輪郭の線は出さない。スライドの枠や文字と線が並んで見づらくなる。穴は箱より少し広げて、文字や枠の端を切らない
+      // 枠は箱より少し広げて、文字や枠の端に重ねない
       var h = document.createElementNS('http://www.w3.org/2000/svg', 'rect'), box = [r[0] - 6, r[1] - 6, r[2] + 12, r[3] + 12];
       ['x', 'y', 'width', 'height'].forEach(function (name, i) { h.setAttribute(name, box[i]); });
       h.setAttribute('rx', 10);
       h.setAttribute('class', 'hole');
       h.dataset.box = want[n];
-      // 層ごと出すときは、穴を最初から開けておく
-      if (!fresh) h.style.opacity = 0;
+      h.style.opacity = 0;
       s.holes.appendChild(h);
       added.push(h);
     });
