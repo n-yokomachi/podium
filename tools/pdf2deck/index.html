@@ -25,9 +25,15 @@
   .routes { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; }
   .route { fill: none; stroke: #3a4963; stroke-width: 14; stroke-linecap: round; stroke-dasharray: 2 46; }
   /* 着いたページで順に示す箱（LAYOUT.focus）。箱の外を暗くして箱の輪郭を出す */
-  .ghost { position: absolute; left: 0; top: 0; box-sizing: border-box; border-style: solid; pointer-events: none; z-index: 5; }
+  /* 回転の中心は左上にする。at()は箱の中心を枠の回転に合わせて求めてから、箱の大きさの半分だけ戻す */
+  .ghost { position: absolute; left: 0; top: 0; transform-origin: 0 0; box-sizing: border-box; border-style: solid; pointer-events: none; z-index: 5; }
   .ghost.dim { border: 0; }
   .ghost.dim .shade { fill: color-mix(in srgb, var(--pd-bg, #0b0e13) 62%, transparent); }
+  /* 台本の今の行に合わせて示す箱（LAYOUT.speak）。行が変わると穴をフェードで入れ替える */
+  .ghost.speak, .ghost.speak .hole { transition: opacity .35s ease; }
+  .ghost.speak .shade { fill: color-mix(in srgb, var(--pd-bg, #0b0e13) 62%, transparent); }
+  /* ライトでは背景の色を重ねても差が出ないので、暗い色を重ねる */
+  [data-theme="light"] .ghost.speak .shade { fill: rgba(15, 23, 42, .4); }
   /* 同じ枠の中の切り替え。新しいページを背景ごと1枚の層として前のページの上にフェードで重ねる。
      前のページは下に出したままなので途中で色が抜けない。変わらない要素は同じ位置に重なるので動いて見えない */
   .frame.cur .page.below { visibility: visible; }
@@ -544,6 +550,61 @@
     });
   }
   var focusing = [];
+  // 台本の今の行に合わせて箱を示す（LAYOUT.speak）。{ページ: {行: [箱, ...]}}の形で、行は節の中のブロックを1から数えた番号。
+  // 書いていない行では何も示さない。箱の外を暗くする層は出したまま、行が変わると箱の位置の穴だけを入れ替える
+  var speaking = null, spoken = null, speakN = 0;
+  function hush() {
+    var s = speaking;
+    if (!s) return;
+    speaking = null;
+    s.el.style.opacity = 0;
+    setTimeout(function () { s.el.remove(); }, 400);
+  }
+  function speak(f, pdf, part) {
+    var list = ((LAYOUT.speak || {})[pdf] || {})[part + 1] || [], key = pdf + JSON.stringify(list);
+    if (speaking && speaking.key === key) return;
+    if (speaking && (speaking.pdf !== pdf || !list.length)) hush();
+    if (!list.length) return;
+    var s = speaking, fresh = !s;
+    if (fresh) {
+      var el = document.createElement('div'), a = at(f, [0, 0, W, H], 1), id = 'speak-' + (++speakN);
+      el.className = 'ghost dim speak';
+      el.style.width = a.width; el.style.height = a.height; el.style.transform = a.transform; el.style.opacity = 0;
+      el.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="100%"><mask id="' + id + '"><rect width="' + W + '" height="' + H + '" fill="#fff"/><g></g></mask>' +
+        '<rect class="shade" width="' + W + '" height="' + H + '" mask="url(#' + id + ')"/></svg>';
+      world.appendChild(el);
+      s = speaking = { el: el, pdf: pdf, holes: el.querySelector('g') };
+    }
+    s.key = key;
+    // 前の行と同じ箱はそのまま残す。消してから出し直すと、その箱が一度暗くなる
+    var keep = {}, want = list.map(function (r) { return r.slice(0, 4).join(','); });
+    Array.prototype.forEach.call(s.el.querySelectorAll('.hole'), function (h) {
+      if (want.indexOf(h.dataset.box) >= 0 && h.style.opacity !== '0') { keep[h.dataset.box] = true; return; }
+      h.style.opacity = 0;
+      setTimeout(function () { h.remove(); }, 400);
+    });
+    var added = [];
+    list.forEach(function (r, n) {
+      if (keep[want[n]]) return;
+      // 輪郭の線は出さない。スライドの枠や文字と線が並んで見づらくなる。穴は箱より少し広げて、文字や枠の端を切らない
+      var h = document.createElementNS('http://www.w3.org/2000/svg', 'rect'), box = [r[0] - 6, r[1] - 6, r[2] + 12, r[3] + 12];
+      ['x', 'y', 'width', 'height'].forEach(function (name, i) { h.setAttribute(name, box[i]); });
+      h.setAttribute('rx', 10);
+      h.setAttribute('class', 'hole');
+      h.dataset.box = want[n];
+      // 層ごと出すときは、穴を最初から開けておく
+      if (!fresh) h.style.opacity = 0;
+      s.holes.appendChild(h);
+      added.push(h);
+    });
+    void s.el.offsetWidth;
+    s.el.style.opacity = 1;
+    added.forEach(function (h) { h.style.opacity = 1; });
+  }
+  // 着いているページに、台本の今の行の箱を出す
+  function voice(f) {
+    if (spoken && !overview && !f.stop && !f.timeline && !f.own) speak(f, PAGES[f.pages[seq[cur].s]].pdf, spoken.part);
+  }
   // 元のスライドの箱が、行き先のスライドの対応する箱へ移る（LAYOUT.ghosts）。同じものだと分かるようにする
   function ghosts(pdf, dur) {
     (LAYOUT.ghosts || []).forEach(function (g) {
@@ -575,7 +636,8 @@
   window.podiumDeck.onnotes = function (m) {
     var f = cur >= 0 && frames[seq[cur].f];
     if (f && f.own && f.own.notes && f.el.classList.contains('cur')) f.own.notes(f.pageEls[0], m, tools);
-    lastNotes = m;
+    lastNotes = spoken = m;
+    if (f && f.el.classList.contains('cur')) voice(f);
   };
   var lastNotes = null, finale = 0;
   function show(n, animate) {
@@ -585,6 +647,9 @@
     clearTimeout(finale);
     focusing.forEach(function (el) { el.remove(); });
     focusing = [];
+    // 台本の行の箱は、移る先の台本の位置が届いてから出し直す
+    hush();
+    if (n !== cur) spoken = null;
     var from = seq[cur], to = seq[n], f = frames[to.f];
     var same = from && from.f === to.f && !overview;
     var old = from && frames[from.f];
@@ -622,7 +687,9 @@
       viewport.classList.toggle('rest', !f.stop);
       if (intro) setStep(f, 0, true);
       if (page.rv && !f.track && forward) reveal(page, 0.15);
-      if (forward && !f.timeline && !f.stop) focus(f, PAGES[f.pages[to.s]].pdf);
+      // 台本の行に合わせて箱を示すページでは、着いたときに箱を順に示す動きを出さない
+      if (forward && !f.timeline && !f.stop && !(spoken && (LAYOUT.speak || {})[PAGES[f.pages[to.s]].pdf])) focus(f, PAGES[f.pages[to.s]].pdf);
+      voice(f);
       if (f.own && f.own.enter) f.own.enter(f.pageEls[0], !!animate, tools);
       if (f.own && f.own.notes && lastNotes) f.own.notes(f.pageEls[0], lastNotes, tools);
     }
@@ -644,6 +711,7 @@
   function toggleOverview() {
     if (overview) { show(cur, true); return; }
     overview = true;
+    hush();
     viewport.classList.add('overview');
     fly({ x: whole.x, y: whole.y, a: 0, k: overviewK() }, false, function () {});
   }
