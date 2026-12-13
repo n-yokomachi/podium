@@ -164,3 +164,12 @@ header .tools { gap: 8px; }
 .note.cur { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--text); opacity: 1; }
 /* 最後の節も上端まで送れるようにする */
 .notes::after { content: ""; display: block; height: 60%; }
+
+/* 台本の編集の間、今のスライドの上で今のブロックの強調する場所を決める */
+#marks { position: absolute; inset: 0; cursor: crosshair; touch-action: none; }
+#marks .mark, #marks .draft { position: absolute; padding: 0; border: 2px solid var(--accent); border-radius: var(--radius); background: none; }
+#marks .mark { cursor: pointer; }
+#marks .mark:hover { border-color: var(--over); background: color-mix(in srgb, var(--over) 18%, transparent); }
+#marks .draft { border-style: dashed; pointer-events: none; }
+/* 強調する場所を決めてあるブロックの印 */
+.note.marked::before { content: ""; position: absolute; left: 4px; top: 16px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }

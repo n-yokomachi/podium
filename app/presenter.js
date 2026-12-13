@@ -192,6 +192,7 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
       el.classList.toggle("cur", i === block);
       el.classList.toggle("prev", i === block - 1);
     });
+    renderMarks();
     // 送るのはブロックが変わったときだけにする。手でスクロールした位置を、同じブロックにいる間は動かさない
     if (block !== scrolled) {
       scrolled = block;
@@ -222,8 +223,10 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
   var toldDeck = "";
   function tellDeck(said) {
     var b = blocks[block];
+    // boxesは今のブロックで強調する場所、markedは今の節に強調する場所を決めたブロックがあるか
     var m = { type: "notes", part: block - first[b.section], text: b.text, said: said,
-      prev: block ? blocks[block - 1].text : "", next: block + 1 < blocks.length ? blocks[block + 1].text : "" };
+      prev: block ? blocks[block - 1].text : "", next: block + 1 < blocks.length ? blocks[block + 1].text : "",
+      boxes: marks[block + 1] || [], marked: blocks.some(function (x, i) { return x.section === b.section && marks[i + 1]; }) };
     var key = JSON.stringify(m);
     if (key === toldDeck) return;
     toldDeck = key;
@@ -246,6 +249,8 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
   function loadNotes(keep) {
     fetch("/notes").then(function (r) { return r.ok ? r.text() : ""; }).then(function (text) {
       var parsed = parse(text), at = keep === true ? block : -1;
+      // 文を直してブロックの数が変わったら、直したブロックより後ろの強調する場所の番号をずらす
+      if (at >= 0 && blocks.length && parsed.blocks.length !== blocks.length) shiftMarks(at, parsed.blocks.length - blocks.length);
       source = text; blocks = parsed.blocks; first = parsed.first; seps = parsed.seps;
       block = 0; scrolled = -1;
       follower = createFollower(blocks.map(function (b) { return b.text; }), config.advance === "early");
@@ -277,7 +282,7 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
         body.appendChild(el._rest);
         el.appendChild(body);
         // ブロックのクリックで、そのブロックを今の位置にする。編集の間は文を直せる
-        el.addEventListener("click", function () { if (!editing) setBlock(i, true); });
+        el.addEventListener("click", function () { if (i !== block || !editing) setBlock(i, true); });
         body.addEventListener("focus", function () { body.textContent = b.text; });
         body.addEventListener("blur", function () {
           var edited = body.textContent.trim();
@@ -305,7 +310,83 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
     Array.prototype.forEach.call($("notes").querySelectorAll(".text"), function (el) {
       if (on) el.setAttribute("contenteditable", "plaintext-only"); else el.removeAttribute("contenteditable");
     });
+    $("marks").hidden = !on;
   }
+
+  // ---- 台本のブロックに合わせた強調 ----
+  // 編集の間、今のスライドの上をドラッグして今のブロックで強調する場所を決める。箱をクリックすると外す。
+  // 箱はスライドの幅と高さに対する割合（[左, 上, 幅, 高さ]）で持ち、台本の先頭から数えたブロックの番号（1始まり）ごとに書く
+  var marks = {};
+  fetch("/highlights").then(function (r) { return r.ok ? r.json() : {}; }).then(function (m) {
+    marks = m || {};
+    if (blocks.length) { renderMarks(); paint(); }
+  });
+  function saveMarks() {
+    fetch("/highlights", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(marks) });
+    renderMarks();
+    paint();
+  }
+  function shiftMarks(after, delta) {
+    var moved = {};
+    Object.keys(marks).forEach(function (k) { moved[+k > after + 1 ? +k + delta : k] = marks[k]; });
+    marks = moved;
+    saveMarks();
+  }
+  function place(el, b) {
+    el.style.left = b[0] * 100 + "%"; el.style.top = b[1] * 100 + "%";
+    el.style.width = b[2] * 100 + "%"; el.style.height = b[3] * 100 + "%";
+  }
+  function renderMarks() {
+    var layer = $("marks");
+    layer.textContent = "";
+    (marks[block + 1] || []).forEach(function (b, n) {
+      var el = document.createElement("button");
+      el.type = "button";
+      el.className = "mark";
+      el.title = "この場所を外す";
+      place(el, b);
+      el.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
+      el.addEventListener("click", function (e) {
+        e.stopPropagation();
+        marks[block + 1].splice(n, 1);
+        if (!marks[block + 1].length) delete marks[block + 1];
+        saveMarks();
+      });
+      layer.appendChild(el);
+    });
+    Array.prototype.forEach.call($("notes").children, function (el, i) { el.classList.toggle("marked", !!marks[i + 1]); });
+  }
+  (function () {
+    var layer = $("marks"), from = null, draft = null;
+    function point(e) {
+      var r = layer.getBoundingClientRect();
+      return [Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), Math.max(0, Math.min(1, (e.clientY - r.top) / r.height))];
+    }
+    function box(e) {
+      var p = point(e);
+      return [Math.min(from[0], p[0]), Math.min(from[1], p[1]), Math.abs(p[0] - from[0]), Math.abs(p[1] - from[1])]
+        .map(function (v) { return Math.round(v * 10000) / 10000; });
+    }
+    layer.addEventListener("pointerdown", function (e) {
+      if (!blocks.length) return;
+      from = point(e);
+      draft = document.createElement("div");
+      draft.className = "draft";
+      layer.appendChild(draft);
+      layer.setPointerCapture(e.pointerId);
+    });
+    layer.addEventListener("pointermove", function (e) { if (from) place(draft, box(e)); });
+    layer.addEventListener("pointerup", function (e) {
+      if (!from) return;
+      var b = box(e);
+      from = null;
+      // 小さすぎる箱はクリックとして捨てる
+      if (b[2] > 0.01 && b[3] > 0.01) (marks[block + 1] = marks[block + 1] || []).push(b);
+      saveMarks();
+    });
+    // スライドの枠のクリックでスライドが進まないようにする
+    layer.addEventListener("click", function (e) { e.stopPropagation(); });
+  })();
   // 直した台本をファイルに書いて読み込み直す。atは今の位置にするブロック
   function write(text, at) {
     fetch("/notes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: text }) })

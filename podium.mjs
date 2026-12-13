@@ -33,6 +33,7 @@ function locate(p) {
   return path.resolve(deckDir, p);
 }
 const deckFile = path.join(deckDir, "deck.json");
+const highlightsFile = path.join(deckDir, "highlights.json");
 // 発表の途中で台本や設定を直しても読み込み直せるように、要求のたびに読む
 function raw() {
   const c = JSON.parse(fs.readFileSync(deckFile, "utf8"));
@@ -246,6 +247,23 @@ http.createServer((req, res) => {
       });
       return;
     }
+    // 台本のブロックごとに強調する場所。発表者の画面で決めた内容を登壇のフォルダに書く
+    if (p === "/highlights" && req.method === "POST") {
+      if (req.headers.origin !== `http://${req.headers.host}`) return send(res, 403, "text/plain", "forbidden");
+      let data = "";
+      req.setEncoding("utf8");
+      req.on("data", (chunk) => { data += chunk; });
+      req.on("end", () => {
+        try {
+          fs.writeFileSync(highlightsFile, JSON.stringify(JSON.parse(data), null, 1) + "\n");
+          send(res, 200, "text/plain", "");
+        } catch (e) {
+          send(res, 500, "text/plain; charset=utf-8", String(e.message || e));
+        }
+      });
+      return;
+    }
+    if (p === "/highlights") return send(res, 200, TYPES[".json"], fs.existsSync(highlightsFile) ? fs.readFileSync(highlightsFile) : "{}");
     if (p === "/") return sendFile(res, appDir, "presenter.html");
     if (p.startsWith("/app/")) return sendFile(res, appDir, p.slice(5));
     if (p === "/config") return send(res, 200, TYPES[".json"], JSON.stringify({ id: path.basename(deckDir), ...raw() }));

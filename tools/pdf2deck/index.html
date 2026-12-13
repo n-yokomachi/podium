@@ -29,7 +29,7 @@
   .ghost { position: absolute; left: 0; top: 0; transform-origin: 0 0; box-sizing: border-box; border-style: solid; pointer-events: none; z-index: 5; }
   .ghost.dim { border: 0; }
   .ghost.dim .shade { fill: color-mix(in srgb, var(--pd-bg, #0b0e13) 62%, transparent); }
-  /* 台本の今の行に合わせて示す箱（LAYOUT.speak）。行が変わると穴をフェードで入れ替える */
+  /* 台本の今のブロックで強調する場所。ブロックが変わると穴をフェードで入れ替える */
   .ghost.speak, .ghost.speak .hole { transition: opacity .35s ease; }
   .ghost.speak .shade { fill: color-mix(in srgb, var(--pd-bg, #0b0e13) 62%, transparent); }
   /* ライトでは背景の色を重ねても差が出ないので、暗い色を重ねる */
@@ -550,8 +550,8 @@
     });
   }
   var focusing = [];
-  // 台本の今の行に合わせて箱を示す（LAYOUT.speak）。{ページ: {行: [箱, ...]}}の形で、行は節の中のブロックを1から数えた番号。
-  // 書いていない行では何も示さない。箱の外を暗くする層は出したまま、行が変わると箱の位置の穴だけを入れ替える
+  // 台本の今のブロックで強調する場所を示す。場所は発表者の画面で決めたもので、台本の位置と一緒に届く。
+  // 届いた場所が無いブロックでは何も示さない。箱の外を暗くする層は出したまま、ブロックが変わると箱の位置の穴だけを入れ替える
   var speaking = null, spoken = null, speakN = 0;
   function hush() {
     var s = speaking;
@@ -560,8 +560,8 @@
     s.el.style.opacity = 0;
     setTimeout(function () { s.el.remove(); }, 400);
   }
-  function speak(f, pdf, part) {
-    var list = ((LAYOUT.speak || {})[pdf] || {})[part + 1] || [], key = pdf + JSON.stringify(list);
+  function speak(f, pdf, list) {
+    var key = pdf + JSON.stringify(list);
     if (speaking && speaking.key === key) return;
     if (speaking && (speaking.pdf !== pdf || !list.length)) hush();
     if (!list.length) return;
@@ -603,7 +603,9 @@
   }
   // 着いているページに、台本の今の行の箱を出す
   function voice(f) {
-    if (spoken && !overview && !f.stop && !f.timeline && !f.own) speak(f, PAGES[f.pages[seq[cur].s]].pdf, spoken.part);
+    if (!spoken || overview || f.stop || f.timeline || f.own) return;
+    // 届く箱はスライドの幅と高さに対する割合なので、スライドの座標に直す
+    speak(f, PAGES[f.pages[seq[cur].s]].pdf, (spoken.boxes || []).map(function (b) { return [b[0] * W, b[1] * H, b[2] * W, b[3] * H]; }));
   }
   // 元のスライドの箱が、行き先のスライドの対応する箱へ移る（LAYOUT.ghosts）。同じものだと分かるようにする
   function ghosts(pdf, dur) {
@@ -687,8 +689,8 @@
       viewport.classList.toggle('rest', !f.stop);
       if (intro) setStep(f, 0, true);
       if (page.rv && !f.track && forward) reveal(page, 0.15);
-      // 台本の行に合わせて箱を示すページでは、着いたときに箱を順に示す動きを出さない
-      if (forward && !f.timeline && !f.stop && !(spoken && (LAYOUT.speak || {})[PAGES[f.pages[to.s]].pdf])) focus(f, PAGES[f.pages[to.s]].pdf);
+      // 台本に合わせて強調する場所を決めてあるスライドでは、着いたときに箱を順に示す動きを出さない
+      if (forward && !f.timeline && !f.stop && !(spoken && spoken.marked)) focus(f, PAGES[f.pages[to.s]].pdf);
       voice(f);
       if (f.own && f.own.enter) f.own.enter(f.pageEls[0], !!animate, tools);
       if (f.own && f.own.notes && lastNotes) f.own.notes(f.pageEls[0], lastNotes, tools);
