@@ -1,11 +1,15 @@
 // 話した内容から台本のブロックを追う。試験的な機能である。
 // 台本を1本の文字の列にして、聞き取った文の末尾が今の位置より先のどこに当たるかを2文字の並びの一致で探す。
+// 今のブロックと次のブロックの中は短い末尾で進め、それより先へは長い末尾が2回続けて同じ所に当たったときだけ進める。
 // 今のブロックを言い終わりそうになった時点で、次のブロックを返す。
 (function (root) {
   var TAIL = 14;      // 照合に使う、聞き取った文の末尾の文字数
-  var NEAR = 400;     // 今の位置からこの文字数までを近くとして扱う
   var ENOUGH = 0.55;  // 一致とみなす2文字の並びの割合
-  var FAR_COST = 0.1; // 近くより先での一致から割合を差し引く。同じ言い回しで遠くへ飛ばないようにする
+  // 次のブロックより先へ進むときの条件。台本に何度も出る言い回しを1つ言っただけでは進まないように、
+  // 長い末尾で高い割合の一致を求め、続けて届いた2回の結果が同じ所を指したときだけ進む
+  var FAR_TAIL = 24;
+  var FAR_ENOUGH = 0.7;
+  var FAR_AGREE = 40; // 2回の結果が同じ所とみなす文字数。途中の結果は話した分だけ伸びる
   var SLACK = 2;      // 聞き取りの抜けを許すために、照合の窓を末尾の文字数より広げる文字数
   var MAX_SKIP = 4;   // 一度に進めるブロックの数の上限
   // ブロックの残りがこの文字数になったら、言い終わりそうとみなす。ブロックの長さの25%を5〜12文字の範囲に収める
@@ -32,7 +36,19 @@
       ends.push(all.length);
       leads.push(early ? leadOf(t.length) : Math.max(0, Math.min(t.length - 1, DONE)));
     });
-    var pos = 0;
+    // pendingは次のブロックより先で一致した位置。次の結果も同じ所を指すまで進めない
+    var pos = 0, pending = -1;
+    // 文の末尾tailが、台本のlo文字目からhi文字目までのどこに当たるかを探す。一致の割合と、当たった所の終わりの位置を返す
+    function search(tail, lo, hi) {
+      var want = bigrams(tail), best = 0, bestAt = -1;
+      for (var i = lo; i + tail.length <= hi; i++) {
+        var win = all.slice(i, i + tail.length + SLACK), hit = 0;
+        for (var k = 0; k < want.length; k++) if (win.indexOf(want[k]) >= 0) hit++;
+        // 一致する窓のうち最も手前のものが選ばれるので、余裕の分を進めた所が話し終えた位置になる
+        if (hit / want.length > best) { best = hit / want.length; bestAt = Math.min(hi, i + tail.length + SLACK); }
+      }
+      return { score: best, at: bestAt };
+    }
     // 位置pを含むブロック
     function reading(p) {
       var at = 0;
@@ -62,25 +78,31 @@
         return { block: b, chars: rawLength(blocks[b], pos - starts[b]) };
       },
       // 手でブロックを動かしたときに、照合の位置をそのブロックの初めに合わせる
-      seek: function (block) { pos = starts[block] || 0; },
+      seek: function (block) { pos = starts[block] || 0; pending = -1; },
       block: shown,
       // 聞き取った文を渡す。今のブロックとして見せるブロックの番号を返す
       hear: function (text) {
-        var tail = normalize(text).slice(-TAIL);
+        var heard = normalize(text), tail = heard.slice(-TAIL);
         if (tail.length < 6) return shown();
-        var want = bigrams(tail), from = reading(pos);
+        var from = reading(pos);
+        // 今のブロックと次のブロックの中を先に探す
+        var next = from + 2 < starts.length ? starts[from + 2] : all.length;
+        // 探し始める所は、すでに話し終えた所に当たっても位置が進まない所にする
+        var near = search(tail, Math.max(0, pos - TAIL - SLACK), next);
+        // 近くに当たる所があれば、位置が進まなくても先は探さない。話しているのは近くである
+        if (near.score >= ENOUGH) {
+          // 次のブロックの終わりに当たっても、その次のブロックまでは進めない
+          var cap = from + 1 < ends.length ? ends[from + 1] - leads[from + 1] - 1 : all.length;
+          if (Math.min(near.at, cap) > pos) pos = Math.min(near.at, cap);
+          pending = -1;
+          return shown();
+        }
         // 途中を聞き逃しても追いつけるように、MAX_SKIP先のブロックの終わりまで探す
         var limit = from + MAX_SKIP + 1 < starts.length ? starts[from + MAX_SKIP + 1] : all.length;
-        var best = 0, bestAt = -1;
-        // 探し始める所は、すでに話し終えた所に当たっても位置が進まない所にする
-        for (var i = Math.max(0, pos - TAIL - SLACK); i + tail.length <= limit; i++) {
-          var win = all.slice(i, i + tail.length + SLACK), hit = 0;
-          for (var k = 0; k < want.length; k++) if (win.indexOf(want[k]) >= 0) hit++;
-          var score = hit / want.length - (i > pos + NEAR ? FAR_COST : 0);
-          // 一致する窓のうち最も手前のものが選ばれるので、余裕の分を進めた所が話し終えた位置になる
-          if (score > best) { best = score; bestAt = Math.min(limit, i + tail.length + SLACK); }
-        }
-        if (best >= ENOUGH && bestAt > pos) pos = bestAt;
+        var far = heard.length >= FAR_TAIL && next < limit ? search(heard.slice(-FAR_TAIL), next, limit) : { score: 0, at: -1 };
+        if (far.score < FAR_ENOUGH) { pending = -1; return shown(); }
+        if (pending >= 0 && far.at >= pending && far.at - pending <= FAR_AGREE) { pos = far.at; pending = -1; }
+        else pending = far.at;
         return shown();
       },
     };
