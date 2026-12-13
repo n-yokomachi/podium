@@ -29,10 +29,15 @@
   .ghost { position: absolute; left: 0; top: 0; transform-origin: 0 0; box-sizing: border-box; border-style: solid; pointer-events: none; z-index: 5; }
   .ghost.dim { border: 0; }
   .ghost.dim .shade { fill: color-mix(in srgb, var(--pd-bg, #0b0e13) 62%, transparent); }
-  /* 台本の今のブロックで強調する場所。外は暗くせず、場所の四隅にかぎ形の白い線を出す。スライドの箱の枠と同じ色や形にすると、元からある枠と見分けられない。ブロックが変わると枠をフェードで入れ替える */
+  /* 台本の今のブロックで強調する場所。外は暗くせず、中にも色を重ねない。細い白い線で囲み、線の外側だけをぼかした光でにじませる。
+     光はゆっくり明滅する。スライドに元からある箱の枠は光らないので見分けられる */
   .ghost.speak, .ghost.speak .hole { transition: opacity .35s ease; }
-  .ghost.speak .hole { fill: none; stroke: #fff; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 4px rgba(255, 255, 255, .55)); }
-  [data-theme="light"] .ghost.speak .hole { stroke: #0f172a; filter: drop-shadow(0 0 4px rgba(15, 23, 42, .35)); }
+  .ghost.speak .hole rect { fill: none; stroke: #fff; }
+  .ghost.speak .line { stroke-width: 1.6; opacity: .9; }
+  .ghost.speak .glow { stroke-width: 9; filter: blur(7px); animation: speak-glow 2.8s ease-in-out infinite; }
+  @keyframes speak-glow { 50% { opacity: .4; } }
+  [data-theme="light"] .ghost.speak .hole rect { stroke: #0f172a; }
+  [data-theme="light"] .ghost.speak .glow { stroke: #0d9488; }
   /* 同じ枠の中の切り替え。新しいページを背景ごと1枚の層として前のページの上にフェードで重ねる。
      前のページは下に出したままなので途中で色が抜けない。変わらない要素は同じ位置に重なるので動いて見えない */
   .frame.cur .page.below { visibility: visible; }
@@ -551,7 +556,7 @@
   var focusing = [];
   // 台本の今のブロックで強調する場所を示す。場所は発表者の画面で決めたもので、台本の位置と一緒に届く。
   // 届いた場所が無いブロックでは何も示さない。外は暗くしない。ほかの場所を読みたい人の邪魔になる
-  var speaking = null, spoken = null;
+  var speaking = null, spoken = null, speakN = 0;
   function hush() {
     var s = speaking;
     if (!s) return;
@@ -584,10 +589,12 @@
     var added = [];
     list.forEach(function (r, n) {
       if (keep[want[n]]) return;
-      // 四隅のかぎ形は箱より少し広げて、文字や枠の端に重ねない
-      var h = document.createElementNS('http://www.w3.org/2000/svg', 'path'), x = r[0] - 8, y = r[1] - 8, w = r[2] + 16, t = r[3] + 16, c = Math.min(30, w / 3, t / 3);
-      h.setAttribute('d', 'M' + x + ' ' + (y + c) + 'v' + -c + 'h' + c + 'M' + (x + w - c) + ' ' + y + 'h' + c + 'v' + c +
-        'M' + (x + w) + ' ' + (y + t - c) + 'v' + c + 'h' + -c + 'M' + (x + c) + ' ' + (y + t) + 'h' + -c + 'v' + -c);
+      // 線は箱より少し広げて、文字や枠の端に重ねない。光は線の外側だけに出るように、箱の中を切り抜く
+      var h = document.createElementNS('http://www.w3.org/2000/svg', 'g'), id = 'speak-' + (++speakN);
+      var box = ' x="' + (r[0] - 7) + '" y="' + (r[1] - 7) + '" width="' + (r[2] + 14) + '" height="' + (r[3] + 14) + '" rx="10"';
+      h.innerHTML = '<mask id="' + id + '" maskUnits="userSpaceOnUse" x="' + -W + '" y="' + -H + '" width="' + 3 * W + '" height="' + 3 * H + '">' +
+        '<rect x="' + -W + '" y="' + -H + '" width="' + 3 * W + '" height="' + 3 * H + '" style="fill:#fff;stroke:none"/><rect' + box + ' style="fill:#000;stroke:none"/></mask>' +
+        '<g mask="url(#' + id + ')"><rect class="glow"' + box + '/></g><rect class="line"' + box + '/>';
       h.setAttribute('class', 'hole');
       h.dataset.box = want[n];
       h.style.opacity = 0;
