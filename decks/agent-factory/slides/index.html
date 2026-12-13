@@ -29,10 +29,10 @@
   .ghost { position: absolute; left: 0; top: 0; transform-origin: 0 0; box-sizing: border-box; border-style: solid; pointer-events: none; z-index: 5; }
   .ghost.dim { border: 0; }
   .ghost.dim .shade { fill: color-mix(in srgb, var(--pd-bg, #0b0e13) 62%, transparent); }
-  /* 台本の今のブロックで強調する場所。外は暗くせず、場所を光る枠で囲む。ブロックが変わると枠をフェードで入れ替える */
+  /* 台本の今のブロックで強調する場所。外は暗くせず、場所を枠で囲む。枠の中には色を重ねない。ブロックが変わると枠をフェードで入れ替える */
   .ghost.speak, .ghost.speak .hole { transition: opacity .35s ease; }
-  .ghost.speak .hole { fill: rgba(94, 234, 212, .07); stroke: #5eead4; stroke-width: 2.5; filter: drop-shadow(0 0 5px rgba(94, 234, 212, .9)) drop-shadow(0 0 16px rgba(94, 234, 212, .55)); }
-  [data-theme="light"] .ghost.speak .hole { fill: rgba(13, 148, 136, .08); stroke: #0d9488; filter: drop-shadow(0 0 5px rgba(13, 148, 136, .8)) drop-shadow(0 0 16px rgba(13, 148, 136, .45)); }
+  .ghost.speak .hole { fill: none; stroke: #5eead4; stroke-width: 2.5; filter: drop-shadow(0 0 4px rgba(94, 234, 212, .7)); }
+  [data-theme="light"] .ghost.speak .hole { stroke: #0d9488; filter: drop-shadow(0 0 4px rgba(13, 148, 136, .6)); }
   /* 同じ枠の中の切り替え。新しいページを背景ごと1枚の層として前のページの上にフェードで重ねる。
      前のページは下に出したままなので途中で色が抜けない。変わらない要素は同じ位置に重なるので動いて見えない */
   .frame.cur .page.below { visibility: visible; }
