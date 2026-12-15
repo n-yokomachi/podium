@@ -15,9 +15,8 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
   // ---- タイマー ----
   var timer = (function () {
     // base: 止まっている間に数え終えたミリ秒。since: 動き始めた時刻（止まっている間はnull）
-    var s = load("timer", { base: 0, since: null });
-    // 画面を読み込んだときは止まった状態で始める。動いていた分の経過は残す
-    if (s.since) { s.base += Date.now() - s.since; s.since = null; }
+    // 画面を開くたびに0から始める。閉じている間は進めない
+    var s = { base: 0, since: null };
     function elapsed() { return s.base + (s.since ? Date.now() - s.since : 0); }
     function fmt(ms) {
       var sec = Math.floor(Math.abs(ms) / 1000), m = Math.floor(sec / 60);
@@ -45,12 +44,12 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
     }
     function toggle() {
       if (s.since) { s.base = elapsed(); s.since = null; } else s.since = Date.now();
-      save("timer", s); draw();
+      draw();
     }
     setInterval(draw, 250);
     return {
       toggle: toggle,
-      reset: function () { s.base = 0; s.since = null; save("timer", s); draw(); },
+      reset: function () { s.base = 0; s.since = null; draw(); },
     };
   })();
   $("toggle").addEventListener("click", timer.toggle);
