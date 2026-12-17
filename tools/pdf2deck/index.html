@@ -89,15 +89,15 @@
   /* 文字を1つずつ打って出す。打っている間はカーソルが文字の後ろを進む */
   .page.rv-go .rv.rv-type { animation: none; }
   .page.rv-wait .rv-type use { opacity: 0; }
-  .page.rv-go .rv-type use { animation: fade-in .01s both; animation-delay: calc(var(--rv0, 0s) + var(--rd, 0s) + var(--gi) * .06s); }
+  .page.rv-go .rv-type use { animation: fade-in .01s both; animation-delay: calc(var(--rv0, 0s) + var(--rd, 0s) + var(--gi) * var(--gs, .06s)); }
   /* カーソルは最後に文字を打つ行で、打ち始めるときに出す */
   .page.rv-wait .blink { transform: translateX(calc(-1 * var(--tw, 0px))); visibility: hidden; }
   .frame .page.rv-go .blink { animation: blink 1.1s steps(1) infinite, cur-move calc(var(--tn, 1) * .06s) linear both, rv-show .01s both;
     animation-delay: 0s, calc(var(--rv0, 0s) + var(--td, 0s)), calc(var(--rv0, 0s) + var(--td, 0s)); }
   /* 明滅する点（LAYOUT.dots）を段階を付けて出すときは、出てから明滅を始める */
   .frame.cur .page.on.rv-wait .rv.dot3 { animation: none; opacity: 0; }
-  .frame.cur .page.on.rv-go .rv.dot3 { animation: fade-in .3s ease both, dot3 1.5s ease-in-out infinite;
-    animation-delay: calc(var(--rv0, 0s) + var(--rd, 0s)), calc(var(--rv0, 0s) + var(--rd, 0s) + .3s + var(--i) * .25s); }
+  .frame.cur .page.on.rv-go .rv.dot3 { animation: fade-in .01s both, dot3 1.5s ease-in-out infinite;
+    animation-delay: calc(var(--rv0, 0s) + var(--rd, 0s)), calc(var(--rv0, 0s) + var(--rd, 0s) + .5s + var(--i) * .25s); }
   @keyframes rv-show { from { visibility: hidden; } to { visibility: visible; } }
   @keyframes rv-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
   @keyframes rv-draw-back { from { stroke-dashoffset: -1; } to { stroke-dashoffset: 0; } }
@@ -441,7 +441,7 @@
   }
   // 段階を付けて出す要素を決める（LAYOUT.reveal）。段は順に並べた配列で、1つの段は
   // "red"（赤い枠を線で描く）、"arrow"（赤い矢印を枠の側から伸ばす）、[x, y, 幅, 高さ]（その範囲の要素をフェードで出す）、
-  // {box, how, gap, red}（howにtypeを書くと文字を1つずつ打つ。gapは次の段までの秒数。redを書くと範囲の中の赤い枠も一緒に出す）のどれかである
+  // {box, how, gap, red, speed}（howにtypeを書くと文字を1つずつ打つ。speedは1文字の秒数で既定は0.06。gapは次の段までの秒数。redを書くと範囲の中の赤い枠も一緒に出す）のどれかである
   function stage(page, spec, cont) {
     var RED = '[stroke^="rgb(100%, 34.1"], [fill^="rgb(100%, 34.1"]';
     // 続きのページでは、前のページから残っている要素は動かさない
@@ -475,14 +475,14 @@
           if (st.pick === 'red' || line) Array.prototype.forEach.call(it.el.querySelectorAll('path[stroke]'), function (path) { path.setAttribute('pathLength', 1); });
           if (line) it.el.classList.add('rv-back');
         }
-        if (how === 'type') Array.prototype.forEach.call(it.el.querySelectorAll('use'), function (u) { u.style.setProperty('--gi', glyphs++); });
+        if (how === 'type') Array.prototype.forEach.call(it.el.querySelectorAll('use'), function (u) { u.style.setProperty('--gi', glyphs++); if (st.speed) u.style.setProperty('--gs', st.speed + 's'); });
       });
       if (how === 'type') Array.prototype.forEach.call(page.querySelectorAll('.blink'), function (c) {
         c.style.setProperty('--tw', (c.getBBox().x - x0) + 'px');
         c.style.setProperty('--tn', glyphs);
         c.style.setProperty('--td', t.toFixed(2) + 's');
       });
-      t += st.gap != null ? st.gap : how === 'type' ? glyphs * 0.06 + 0.25 : st.pick === 'red' ? 0.45 : 0.35;
+      t += st.gap != null ? st.gap : how === 'type' ? glyphs * (st.speed || 0.06) + 0.25 : st.pick === 'red' ? 0.45 : 0.35;
     });
     page.rv = true;
     page.rvT = t;
