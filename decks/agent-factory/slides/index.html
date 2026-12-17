@@ -677,12 +677,12 @@
   };
   // 待機中の動き（LAYOUT.idle）。pageのスライドを出したまま発表が始まらない間、題名を見せてからキャンバス全体まで引き、
   // 矢印の上を点が流れるスライド（LAYOUT.flow）の最初の1枚の近くへ寄って最後の1枚の上まで動き続け、元のスライドへ戻る。これを繰り返す。
-  // 発表者の画面の中のスライドではカメラを動かさない
+  // 発表者の画面の次のスライドではカメラを動かさない
   var IDLE = LAYOUT.idle, idle = { on: false, off: false, t: 0, gen: 0, lit: [] };
   var role = new URLSearchParams(location.search).get('podium');
   function idleFrame() {
     var f = cur >= 0 && frames[seq[cur].f];
-    return IDLE && role !== 'preview' && role !== 'next' && !overview && !idle.off && f && String(f.key) === String(IDLE.page) && cur === f.first ? f : null;
+    return IDLE && role !== 'next' && !overview && !idle.off && f && String(f.key) === String(IDLE.page) && cur === f.first ? f : null;
   }
   function idleArm() {
     clearTimeout(idle.t);
