@@ -671,8 +671,7 @@
     if (f && f.el.classList.contains('cur')) voice(f);
   };
   // 待機中の俯瞰（LAYOUT.idle）。pageのスライドを出したまま発表が始まらない間、カメラをキャンバス全体まで引き、
-  // 少し寄った高さでキャンバスの上を楕円を描いて一周してから元のスライドへ戻る。これを繰り返す。
-  // restは元のスライドで止まる秒数、loopは一周の秒数、zoomは一周する高さ（全体が見える倍率の何倍か）。発表者の画面の中のスライドではカメラを動かさない
+  // 少し寄った高さでキャンバスの上を楕円を描いて一周してから元のスライドへ戻る。これを繰り返す。発表者の画面の中のスライドではカメラを動かさない
   var IDLE = LAYOUT.idle, idle = { on: false, off: false, t: 0, gen: 0 };
   var role = new URLSearchParams(location.search).get('podium');
   function idleFrame() {
@@ -681,7 +680,7 @@
   }
   function idleArm() {
     clearTimeout(idle.t);
-    if (idleFrame()) idle.t = setTimeout(idleTour, (IDLE.rest || 14) * 1000);
+    if (idleFrame()) idle.t = setTimeout(idleTour, 0);
   }
   function idleCancel() {
     idle.gen++;
@@ -693,7 +692,7 @@
   function idleTour() {
     var gen = ++idle.gen;
     if (!idleFrame() || flight) { idleArm(); return; }
-    var k = overviewK() * (IDLE.zoom || 1.5), dur = (IDLE.loop || 24) * 1000;
+    var k = overviewK() * 1.5, dur = 24000;
     // 楕円の半径は、カメラの映す範囲がキャンバスの外へ大きくはみ出さない大きさにする
     var rx = Math.max(0, (box.x1 - box.x0) / 2 - innerWidth / 2 / fit() / k * 0.8);
     var ry = Math.max(0, (box.y1 - box.y0) / 2 - innerHeight / 2 / fit() / k * 0.8);
