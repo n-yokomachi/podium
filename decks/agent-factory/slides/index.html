@@ -16,8 +16,6 @@
   /* 章をまたぐ移動で全体が見えている間は行き先だけを明るく残す */
   #viewport.dim .frame:not(.target) { opacity: .22; }
   /* 待機中の俯瞰では、カメラが向かうスライドのほかも読める明るさで残す */
-  #viewport.tour.dim .frame:not(.target) { opacity: .45; }
-  [data-theme="light"] #viewport.tour.dim .frame:not(.target) { opacity: .7; }
   .thumb { position: absolute; inset: 0; width: 100%; height: 100%; display: block; will-change: transform; }
   .page { position: absolute; inset: 0; visibility: hidden; }
   .page svg { display: block; width: 100%; height: 100%; }
@@ -672,9 +670,9 @@
     }
     if (f && f.el.classList.contains('cur')) voice(f);
   };
-  // 待機中の俯瞰（LAYOUT.idle）。pageのスライドを出したまま発表が始まらない間、カメラを引いて登壇の順にスライドの上を移っていき、
-  // 最後に全体を見せて元のスライドへ戻る。これを繰り返す。restは元のスライドで止まる秒数、stepは1枚の上で止まる秒数、kは引いたときの倍率。最後のページ（LAYOUT.finale）の上へは行かない。
-  // 発表者の画面の中のスライドではカメラを動かさない
+  // 待機中の俯瞰（LAYOUT.idle）。pageのスライドを出したまま発表が始まらない間、カメラをキャンバス全体まで引き、
+  // 少し寄った高さでキャンバスの上を楕円を描いて一周してから元のスライドへ戻る。これを繰り返す。
+  // restは元のスライドで止まる秒数、loopは一周の秒数、zoomは一周する高さ（全体が見える倍率の何倍か）。発表者の画面の中のスライドではカメラを動かさない
   var IDLE = LAYOUT.idle, idle = { on: false, off: false, t: 0, gen: 0 };
   var role = new URLSearchParams(location.search).get('podium');
   function idleFrame() {
@@ -691,41 +689,51 @@
     // 途中の移動は行き先へ飛ばさずに止める。次の移動は今の位置から始まる
     if (idle.on && flight) { cancelAnimationFrame(flight.raf); flight = null; }
     idle.on = false;
-    viewport.classList.remove('dim', 'tour');
   }
   function idleTour() {
-    var home = idleFrame(), gen = ++idle.gen, i = 0;
-    if (!home || flight) { idleArm(); return; }
-    // ほかのスライドの中に入っている小さい枠は順番から外す
-    var list = seq.map(function (q) { return frames[q.f]; }).filter(function (f, n, all) {
-      return all.indexOf(f) === n && !f.stop && !(SPEC[f.key] && SPEC[f.key].in != null) && String(f.key) !== String(LAYOUT.finale);
-    });
-    // キャンバスの外が広く映らないように、カメラの中心をキャンバスの内側に収める
-    var k = IDLE.k || 0.4;
-    function inside(v, lo, hi, half) { return hi - lo < half * 2 ? (lo + hi) / 2 : Math.max(lo + half, Math.min(hi - half, v)); }
-    function over(f) {
-      return { x: inside(f.x, box.x0, box.x1, innerWidth / 2 / fit() / k), y: inside(f.y, box.y0, box.y1, innerHeight / 2 / fit() / k), a: 0, k: k };
+    var gen = ++idle.gen;
+    if (!idleFrame() || flight) { idleArm(); return; }
+    var k = overviewK() * (IDLE.zoom || 1.5), dur = (IDLE.loop || 24) * 1000;
+    // 楕円の半径は、カメラの映す範囲がキャンバスの外へ大きくはみ出さない大きさにする
+    var rx = Math.max(0, (box.x1 - box.x0) / 2 - innerWidth / 2 / fit() / k * 0.8);
+    var ry = Math.max(0, (box.y1 - box.y0) / 2 - innerHeight / 2 / fit() / k * 0.8);
+    // 楕円の中心はスライドの位置の平均にする。空白の多い側を回らないように、元のスライドに一番近い位置から回り始める
+    var all = frames.filter(function (f) { return !f.stop; }), home = frames[seq[cur].f];
+    var cx = all.reduce(function (v, f) { return v + f.x; }, 0) / all.length, cy = all.reduce(function (v, f) { return v + f.y; }, 0) / all.length;
+    var th0 = Math.atan2((home.y - cy) / (ry || 1), (home.x - cx) / (rx || 1));
+    function on(th) {
+      var hx = innerWidth / 2 / fit() / k, hy = innerHeight / 2 / fit() / k;
+      function inside(v, lo, hi, half) { return hi - lo < half * 2 ? (lo + hi) / 2 : Math.max(lo + half, Math.min(hi - half, v)); }
+      return { x: inside(cx + rx * Math.cos(th0 + th), box.x0, box.x1, hx), y: inside(cy + ry * Math.sin(th0 + th), box.y0, box.y1, hy), a: 0, k: k };
     }
     idle.on = true;
     hush();
-    viewport.classList.add('dim', 'tour');
-    // スライドが3枚ほど見える高さまで引いて、登壇の順にスライドの上を移っていく
-    (function hop() {
+    fly(tools.whole(), false, function () {
       if (gen !== idle.gen) return;
-      var f = list[i++];
-      if (f) {
-        frames.forEach(function (g) { g.el.classList.toggle('target', g === f); });
-        fly(over(f), false, function () {
-          if (gen === idle.gen) idle.t = setTimeout(hop, (IDLE.step || 1.2) * 1000);
-        }, i === 1 ? 2000 : 1300);
-        return;
-      }
-      // 最後に全体を見せてから元のスライドへ戻る
-      viewport.classList.remove('dim', 'tour');
-      fly(tools.whole(), false, function () {
-        if (gen === idle.gen) idle.t = setTimeout(function () { if (gen === idle.gen) idleHome(2600); }, 1500);
-      }, 1800);
-    })();
+      idle.t = setTimeout(function () {
+        if (gen !== idle.gen) return;
+        fly(on(0), false, function () {
+          if (gen !== idle.gen) return;
+          // 一周の始まりと終わりだけ速さを0から上げ下げする
+          var r = 0.08, t0 = performance.now();
+          viewport.classList.add('flying');
+          viewport.classList.remove('rest');
+          flight = { done: function () {} };
+          (function tick(now) {
+            if (gen !== idle.gen) return;
+            var t = Math.min(1, (now - t0) / dur);
+            var u = t < r ? t * t / (2 * r) : t > 1 - r ? 1 - r - (1 - t) * (1 - t) / (2 * r) : t - r / 2;
+            cam = on(Math.PI * 2 * u / (1 - r));
+            render();
+            if (t < 1) { flight.raf = requestAnimationFrame(tick); return; }
+            flight = null;
+            fly(tools.whole(), false, function () {
+              if (gen === idle.gen) idle.t = setTimeout(function () { if (gen === idle.gen) idleHome(2600); }, 1500);
+            }, 2000);
+          })(t0);
+        }, 2200);
+      }, 1500);
+    }, 2400);
   }
   // 元のスライドへ戻る。msを省くと、離れている距離に合わせた長さで戻る。thenは戻った後に続ける動き
   function idleHome(ms, then) {
@@ -734,7 +742,6 @@
     idleCancel();
     gen = idle.gen;
     idle.on = true;
-    frames.forEach(function (g) { g.el.classList.toggle('target', g === f); });
     fly({ x: f.x, y: f.y, a: f.a, k: 1 / f.s }, false, function () {
       if (gen !== idle.gen) return;
       idle.on = false;
