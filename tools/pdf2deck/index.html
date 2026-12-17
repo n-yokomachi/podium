@@ -68,19 +68,10 @@
   @keyframes breathe { 50% { opacity: .35; } }
   @keyframes dot3 { 0%, 55%, 100% { opacity: 1; } 28% { opacity: .15; } }
   .prog-dot { fill: #3fa798; }
-  /* 表示している間、箱の輪郭が外へ広がり続ける（LAYOUT.nest）。箱が何重もの入れ子の内側にあるように見せる。
-     スライドの絵の上に重ねる層なので、移動が始まるとフェードで消える */
   /* 待機中にキャンバスを引いている間だけ、スライドの区切りを薄い輪郭で見せる */
   .frame { outline: 12px solid transparent; transition: opacity .45s ease-out, outline-color .6s ease; }
   #viewport.wide .frame { outline-color: rgba(148, 163, 184, .28); }
   [data-theme="light"] #viewport.wide .frame { outline-color: rgba(71, 85, 105, .3); }
-  .nest { position: absolute; inset: 0; pointer-events: none; z-index: 2; opacity: 0; transition: opacity .4s ease; }
-  #viewport.rest .frame.cur .nest { opacity: 1; }
-  .nest div { position: absolute; box-sizing: border-box; border: 2px solid #5eead4; opacity: 0; will-change: transform, opacity;
-    animation: nest 15s linear infinite paused; animation-delay: calc(var(--i) * -3s); }
-  .frame.cur .nest div { animation-play-state: running; }
-  [data-theme="light"] .nest div { border-color: #0d9488; }
-  @keyframes nest { 0% { transform: scale(1); opacity: 0; } 15% { opacity: .65; } 100% { transform: scale(1.15); opacity: 0; } }
   /* キャンバス全体を見せるページ。中身はカメラと一緒に動かさず画面に重ねる */
   #overlay { position: fixed; left: 50%; top: 50%; width: 1440px; height: 810px; pointer-events: none; }
   .stop { position: absolute; inset: 0; visibility: hidden; }
@@ -99,8 +90,15 @@
   .page.rv-go .rv.rv-type { animation: none; }
   .page.rv-wait .rv-type use { opacity: 0; }
   .page.rv-go .rv-type use { animation: fade-in .01s both; animation-delay: calc(var(--rv0, 0s) + var(--rd, 0s) + var(--gi) * .06s); }
-  .page.rv-wait .blink { transform: translateX(calc(-1 * var(--tw, 0px))); }
-  .frame .page.rv-go .blink { animation: blink 1.1s steps(1) infinite, cur-move calc(var(--tn, 1) * .06s) linear both; animation-delay: 0s, calc(var(--rv0, 0s) + var(--td, 0s)); }
+  /* カーソルは最後に文字を打つ行で、打ち始めるときに出す */
+  .page.rv-wait .blink { transform: translateX(calc(-1 * var(--tw, 0px))); visibility: hidden; }
+  .frame .page.rv-go .blink { animation: blink 1.1s steps(1) infinite, cur-move calc(var(--tn, 1) * .06s) linear both, rv-show .01s both;
+    animation-delay: 0s, calc(var(--rv0, 0s) + var(--td, 0s)), calc(var(--rv0, 0s) + var(--td, 0s)); }
+  /* 明滅する点（LAYOUT.dots）を段階を付けて出すときは、出てから明滅を始める */
+  .frame.cur .page.on.rv-wait .rv.dot3 { animation: none; opacity: 0; }
+  .frame.cur .page.on.rv-go .rv.dot3 { animation: fade-in .3s ease both, dot3 1.5s ease-in-out infinite;
+    animation-delay: calc(var(--rv0, 0s) + var(--rd, 0s)), calc(var(--rv0, 0s) + var(--rd, 0s) + .3s + var(--i) * .25s); }
+  @keyframes rv-show { from { visibility: hidden; } to { visibility: visible; } }
   @keyframes rv-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
   @keyframes rv-draw-back { from { stroke-dashoffset: -1; } to { stroke-dashoffset: 0; } }
   @keyframes cur-move { from { transform: translateX(calc(-1 * var(--tw, 0px))); } to { transform: none; } }
@@ -352,15 +350,6 @@
       d.appendChild(p);
       return p;
     });
-    // 外へ広がり続ける輪郭（LAYOUT.nest）。値は[x, y, 幅, 高さ, 角の丸み]
-    var nest = !f.stop && (LAYOUT.nest || {})[PAGES[f.pages[0]].pdf];
-    if (nest) {
-      var nb = document.createElement('div');
-      nb.className = 'nest';
-      for (var ni = 0; ni < 5; ni++) nb.innerHTML += '<div style="--i:' + ni + ';left:' + nest[0] + 'px;top:' + nest[1] + 'px;width:' + nest[2] + 'px;height:' + nest[3] +
-        'px;border-radius:' + (nest[4] || 0) + 'px"></div>';
-      d.appendChild(nb);
-    }
     d.addEventListener('click', function (e) {
       if (!overview) return;
       e.stopPropagation();
@@ -496,6 +485,7 @@
       t += st.gap != null ? st.gap : how === 'type' ? glyphs * 0.06 + 0.25 : st.pick === 'red' ? 0.45 : 0.35;
     });
     page.rv = true;
+    page.rvT = t;
   }
   // 段階を付けて出す。baseは最初の段を出すまでの秒数
   function reveal(page, base) {
@@ -683,9 +673,13 @@
     var f = cur >= 0 && frames[seq[cur].f];
     return IDLE && role !== 'next' && !overview && !idle.off && f && String(f.key) === String(IDLE.page) && cur === f.first ? f : null;
   }
+  // 元のスライドに段階を付けて出す要素（LAYOUT.reveal）があれば、戻るたびに最初から出し直し、出し終えて3秒たってから引く
   function idleArm() {
+    var f = idleFrame(), page = f && f.pageEls[0], wait = 5;
     clearTimeout(idle.t);
-    if (idleFrame()) idle.t = setTimeout(idleTour, 5000);
+    if (!f) return;
+    if (page.rv) { page.classList.add('rv-wait'); reveal(page, 0.4); wait = 0.4 + page.rvT + 3; }
+    idle.t = setTimeout(idleTour, wait * 1000);
   }
   function idleCancel() {
     idle.gen++;
