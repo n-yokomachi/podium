@@ -45,11 +45,14 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
     function toggle() {
       if (s.since) { s.base = elapsed(); s.since = null; } else s.since = Date.now();
       draw();
+      tellDeck();
     }
     setInterval(draw, 250);
     return {
       toggle: toggle,
-      reset: function () { s.base = 0; s.since = null; draw(); },
+      reset: function () { s.base = 0; s.since = null; draw(); tellDeck(); },
+      // 一度でも動かしたか。スライドは発表が始まったかどうかの判断に使う
+      started: function () { return !!s.since || s.base > 0; },
     };
   })();
   $("toggle").addEventListener("click", timer.toggle);
@@ -219,11 +222,15 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
   }
   // スライドに今の台本の位置を知らせる。スライドは台本に合わせた動きに使える。
   // partは節の中で何番目のブロックか、saidは今のブロックの話し終えた文字数
-  var toldDeck = "";
+  var toldDeck = "", saidNow = 0;
   function tellDeck(said) {
+    if (!blocks.length) return;
+    // タイマーの操作で呼ぶときは、話し終えた文字数を前のままにする
+    if (said == null) said = saidNow;
+    saidNow = said;
     var b = blocks[block];
     // boxesは今のブロックで強調する場所、markedは今の節に強調する場所を決めたブロックがあるか
-    var m = { type: "notes", part: block - first[b.section], text: b.text, said: said,
+    var m = { type: "notes", part: block - first[b.section], text: b.text, said: said, started: timer.started(),
       prev: block ? blocks[block - 1].text : "", next: block + 1 < blocks.length ? blocks[block + 1].text : "",
       boxes: marks[block + 1] || [], marked: blocks.some(function (x, i) { return x.section === b.section && marks[i + 1]; }) };
     var key = JSON.stringify(m);

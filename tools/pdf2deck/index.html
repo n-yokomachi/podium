@@ -15,6 +15,9 @@
   .frame { position: absolute; left: -720px; top: -405px; width: 1440px; height: 810px; transition: opacity .45s ease-out; }
   /* 章をまたぐ移動で全体が見えている間は行き先だけを明るく残す */
   #viewport.dim .frame:not(.target) { opacity: .22; }
+  /* 待機中の俯瞰では、カメラが向かうスライドのほかも読める明るさで残す */
+  #viewport.tour.dim .frame:not(.target) { opacity: .45; }
+  [data-theme="light"] #viewport.tour.dim .frame:not(.target) { opacity: .7; }
   .thumb { position: absolute; inset: 0; width: 100%; height: 100%; display: block; will-change: transform; }
   .page { position: absolute; inset: 0; visibility: hidden; }
   .page svg { display: block; width: 100%; height: 100%; }
@@ -67,6 +70,15 @@
   @keyframes breathe { 50% { opacity: .35; } }
   @keyframes dot3 { 0%, 55%, 100% { opacity: 1; } 28% { opacity: .15; } }
   .prog-dot { fill: #3fa798; }
+  /* 表示している間、箱の輪郭が外へ広がり続ける（LAYOUT.nest）。箱が何重もの入れ子の内側にあるように見せる。
+     スライドの絵の上に重ねる層なので、移動が始まるとフェードで消える */
+  .nest { position: absolute; inset: 0; pointer-events: none; z-index: 2; opacity: 0; transition: opacity .4s ease; }
+  #viewport.rest .frame.cur .nest { opacity: 1; }
+  .nest div { position: absolute; box-sizing: border-box; border: 2px solid #5eead4; opacity: 0; will-change: transform, opacity;
+    animation: nest 15s linear infinite paused; animation-delay: calc(var(--i) * -3s); }
+  .frame.cur .nest div { animation-play-state: running; }
+  [data-theme="light"] .nest div { border-color: #0d9488; }
+  @keyframes nest { 0% { transform: scale(1); opacity: 0; } 15% { opacity: .65; } 100% { transform: scale(1.15); opacity: 0; } }
   /* キャンバス全体を見せるページ。中身はカメラと一緒に動かさず画面に重ねる */
   #overlay { position: fixed; left: 50%; top: 50%; width: 1440px; height: 810px; pointer-events: none; }
   .stop { position: absolute; inset: 0; visibility: hidden; }
@@ -338,6 +350,15 @@
       d.appendChild(p);
       return p;
     });
+    // 外へ広がり続ける輪郭（LAYOUT.nest）。値は[x, y, 幅, 高さ, 角の丸み]
+    var nest = !f.stop && (LAYOUT.nest || {})[PAGES[f.pages[0]].pdf];
+    if (nest) {
+      var nb = document.createElement('div');
+      nb.className = 'nest';
+      for (var ni = 0; ni < 5; ni++) nb.innerHTML += '<div style="--i:' + ni + ';left:' + nest[0] + 'px;top:' + nest[1] + 'px;width:' + nest[2] + 'px;height:' + nest[3] +
+        'px;border-radius:' + (nest[4] || 0) + 'px"></div>';
+      d.appendChild(nb);
+    }
     d.addEventListener('click', function (e) {
       if (!overview) return;
       e.stopPropagation();
@@ -607,7 +628,7 @@
   }
   // 着いているページに、台本の今の行の箱を出す
   function voice(f) {
-    if (!spoken || overview || f.stop || f.timeline || f.own) return;
+    if (!spoken || overview || idle.on || f.stop || f.timeline || f.own) return;
     // 届く箱はスライドの幅と高さに対する割合なので、スライドの座標に直す
     speak(f, PAGES[f.pages[seq[cur].s]].pdf, (spoken.boxes || []).map(function (b) { return [b[0] * W, b[1] * H, b[2] * W, b[3] * H]; }));
   }
@@ -643,12 +664,93 @@
     var f = cur >= 0 && frames[seq[cur].f];
     if (f && f.own && f.own.notes && f.el.classList.contains('cur')) f.own.notes(f.pageEls[0], m, tools);
     lastNotes = spoken = m;
+    // 発表が始まったら（タイマーが動いた、聞き取りで話し始めた）待機中の俯瞰をやめてスライドへ戻る
+    var busy = !!(m.started || m.said > 0);
+    if (busy !== idle.off) {
+      idle.off = busy;
+      if (!busy) idleArm(); else if (idle.on) idleHome(); else clearTimeout(idle.t);
+    }
     if (f && f.el.classList.contains('cur')) voice(f);
   };
+  // 待機中の俯瞰（LAYOUT.idle）。pageのスライドを出したまま発表が始まらない間、カメラを引いて登壇の順にスライドの上を移っていき、
+  // 最後に全体を見せて元のスライドへ戻る。これを繰り返す。restは元のスライドで止まる秒数、stepは1枚の上で止まる秒数、kは引いたときの倍率。最後のページ（LAYOUT.finale）の上へは行かない。
+  // 発表者の画面の中のスライドではカメラを動かさない
+  var IDLE = LAYOUT.idle, idle = { on: false, off: false, t: 0, gen: 0 };
+  var role = new URLSearchParams(location.search).get('podium');
+  function idleFrame() {
+    var f = cur >= 0 && frames[seq[cur].f];
+    return IDLE && role !== 'preview' && role !== 'next' && !overview && !idle.off && f && String(f.key) === String(IDLE.page) && cur === f.first ? f : null;
+  }
+  function idleArm() {
+    clearTimeout(idle.t);
+    if (idleFrame()) idle.t = setTimeout(idleTour, (IDLE.rest || 14) * 1000);
+  }
+  function idleCancel() {
+    idle.gen++;
+    clearTimeout(idle.t);
+    // 途中の移動は行き先へ飛ばさずに止める。次の移動は今の位置から始まる
+    if (idle.on && flight) { cancelAnimationFrame(flight.raf); flight = null; }
+    idle.on = false;
+    viewport.classList.remove('dim', 'tour');
+  }
+  function idleTour() {
+    var home = idleFrame(), gen = ++idle.gen, i = 0;
+    if (!home || flight) { idleArm(); return; }
+    // ほかのスライドの中に入っている小さい枠は順番から外す
+    var list = seq.map(function (q) { return frames[q.f]; }).filter(function (f, n, all) {
+      return all.indexOf(f) === n && !f.stop && !(SPEC[f.key] && SPEC[f.key].in != null) && String(f.key) !== String(LAYOUT.finale);
+    });
+    // キャンバスの外が広く映らないように、カメラの中心をキャンバスの内側に収める
+    var k = IDLE.k || 0.4;
+    function inside(v, lo, hi, half) { return hi - lo < half * 2 ? (lo + hi) / 2 : Math.max(lo + half, Math.min(hi - half, v)); }
+    function over(f) {
+      return { x: inside(f.x, box.x0, box.x1, innerWidth / 2 / fit() / k), y: inside(f.y, box.y0, box.y1, innerHeight / 2 / fit() / k), a: 0, k: k };
+    }
+    idle.on = true;
+    hush();
+    viewport.classList.add('dim', 'tour');
+    // スライドが3枚ほど見える高さまで引いて、登壇の順にスライドの上を移っていく
+    (function hop() {
+      if (gen !== idle.gen) return;
+      var f = list[i++];
+      if (f) {
+        frames.forEach(function (g) { g.el.classList.toggle('target', g === f); });
+        fly(over(f), false, function () {
+          if (gen === idle.gen) idle.t = setTimeout(hop, (IDLE.step || 1.2) * 1000);
+        }, i === 1 ? 2000 : 1300);
+        return;
+      }
+      // 最後に全体を見せてから元のスライドへ戻る
+      viewport.classList.remove('dim', 'tour');
+      fly(tools.whole(), false, function () {
+        if (gen === idle.gen) idle.t = setTimeout(function () { if (gen === idle.gen) idleHome(2600); }, 1500);
+      }, 1800);
+    })();
+  }
+  // 元のスライドへ戻る。msを省くと、離れている距離に合わせた長さで戻る。thenは戻った後に続ける動き
+  function idleHome(ms, then) {
+    var f = frames[seq[cur].f], gen;
+    ms = ms || Math.min(1600, 700 + Math.hypot(cam.x - f.x, cam.y - f.y) * 0.1);
+    idleCancel();
+    gen = idle.gen;
+    idle.on = true;
+    frames.forEach(function (g) { g.el.classList.toggle('target', g === f); });
+    fly({ x: f.x, y: f.y, a: f.a, k: 1 / f.s }, false, function () {
+      if (gen !== idle.gen) return;
+      idle.on = false;
+      viewport.classList.remove('flying');
+      viewport.classList.add('rest');
+      voice(f);
+      if (then) then(); else idleArm();
+    }, ms);
+  }
   var lastNotes = null, finale = 0;
   function show(n, animate) {
     n = Math.max(0, Math.min(seq.length - 1, n));
-    if (n === cur && !overview) return;
+    if (n === cur && !overview) { if (idle.on) idleHome(); return; }
+    // 待機中の俯瞰の途中でほかのスライドへ移るときは、元のスライドへ戻ってから移る
+    if (idle.on) { idleHome(0, function () { show(n, animate); }); return; }
+    idleCancel();
     endFlight();
     clearTimeout(finale);
     focusing.forEach(function (el) { el.remove(); });
@@ -676,7 +778,7 @@
     cur = n;
     history.replaceState(null, '', location.search + '#' + (n + 1));
     if (window.podiumDeck.onchange) window.podiumDeck.onchange();
-    if (same) { setStep(f, to.s, animate, n > seq.indexOf(from)); return; }
+    if (same) { setStep(f, to.s, animate, n > seq.indexOf(from)); idleArm(); return; }
     // 履歴のページへ先へ進んで入るときは、着いてから軸を引いて最初の項目を出す
     var intro = f.timeline && animate && to.s === 0 && from && n > seq.indexOf(from);
     if (intro) TIMELINE.apply(f.pageEls[0], -1, false); else setStep(f, to.s, false);
@@ -698,6 +800,7 @@
       voice(f);
       if (f.own && f.own.enter) f.own.enter(f.pageEls[0], !!animate, tools);
       if (f.own && f.own.notes && lastNotes) f.own.notes(f.pageEls[0], lastNotes, tools);
+      idleArm();
     }
     if (animate) {
       var far = !wasOverview && from && frames[from.f].chapter !== f.chapter;
@@ -716,6 +819,7 @@
   function prev() { show(cur - 1, true); }
   function toggleOverview() {
     if (overview) { show(cur, true); return; }
+    idleCancel();
     overview = true;
     hush();
     viewport.classList.add('overview');
