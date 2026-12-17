@@ -21,7 +21,6 @@
   .page svg { display: block; width: 100%; height: 100%; }
   .frame.cur .page.on, .frame.live .page { visibility: visible; }
   #viewport.flying .frame:not(.live) .page { visibility: hidden; }
-  #viewport.flying .frame.lit .page.on { visibility: visible; }
   #viewport.overview .frame { cursor: pointer; }
   /* 関係のあるスライドを結ぶ線 */
   .routes { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; }
@@ -675,10 +674,10 @@
     }
     if (f && f.el.classList.contains('cur')) voice(f);
   };
-  // 待機中の動き（LAYOUT.idle）。pageのスライドを出したまま発表が始まらない間、題名を見せてからキャンバス全体まで引き、
-  // 矢印の上を点が流れるスライド（LAYOUT.flow）の最初の1枚の近くへ寄って最後の1枚の上まで動き続け、元のスライドへ戻る。これを繰り返す。
+  // 待機中の動き（LAYOUT.idle）。pageのスライドを出したまま発表が始まらない間、題名を見せてから引いて、
+  // 何枚ものスライドが見える高さのままキャンバスの上を楕円で一周し、元のスライドへ戻る。これを繰り返す。
   // 発表者の画面の次のスライドではカメラを動かさない
-  var IDLE = LAYOUT.idle, idle = { on: false, off: false, t: 0, gen: 0, lit: [] };
+  var IDLE = LAYOUT.idle, idle = { on: false, off: false, t: 0, gen: 0 };
   var role = new URLSearchParams(location.search).get('podium');
   function idleFrame() {
     var f = cur >= 0 && frames[seq[cur].f];
@@ -686,65 +685,63 @@
   }
   function idleArm() {
     clearTimeout(idle.t);
-    if (idleFrame()) idle.t = setTimeout(idleTour, 6000);
-  }
-  // 通り過ぎる間だけ画像からSVGのページに切り替えて、スライドの中の動きを出す。戻すときは今のスライドだけを表示中にする
-  function idleLight(list) {
-    idle.lit.forEach(function (f) { f.el.classList.remove('lit'); });
-    idle.lit = list;
-    list.forEach(function (f) { setStep(f, 0, false); f.el.classList.add('lit'); });
-    var home = cur >= 0 && frames[seq[cur].f];
-    frames.forEach(function (g) { g.el.classList.toggle('cur', g === home || list.indexOf(g) >= 0); });
+    if (idleFrame()) idle.t = setTimeout(idleTour, 5000);
   }
   function idleCancel() {
     idle.gen++;
     clearTimeout(idle.t);
     // 途中の移動は行き先へ飛ばさずに止める。次の移動は今の位置から始まる
     if (idle.on && flight) { cancelAnimationFrame(flight.raf); flight = null; }
-    if (idle.lit.length) idleLight([]);
     idle.on = false;
     viewport.classList.remove('wide');
   }
-  // 待機中のカメラの移動。arcは途中で引く量（倍率の対数）
-  function idleMove(to, ms, arc, done) {
-    var from = cam, t0 = performance.now(), da = ((to.a - from.a) % 360 + 540) % 360 - 180;
+  // 待機中のカメラの移動。pathは0から1の進み具合からカメラの位置を返す
+  function idleRun(path, ms, done) {
+    var t0 = performance.now();
     endFlight();
     viewport.classList.add('flying');
     viewport.classList.remove('rest');
     flight = { done: function () {} };
     (function tick(now) {
-      var t = Math.min(1, (now - t0) / ms), e = ease(t);
-      cam = { x: lerp(from.x, to.x, e), y: lerp(from.y, to.y, e), a: from.a + da * e,
-        k: Math.exp(lerp(Math.log(from.k), Math.log(to.k), e) - arc * Math.sin(Math.PI * e)) };
+      var t = Math.min(1, (now - t0) / ms);
+      cam = path(t);
       render();
       if (t < 1) { flight.raf = requestAnimationFrame(tick); return; }
       flight = null;
       done();
     })(t0);
   }
+  function idleMove(to, ms, arc, done) {
+    var from = cam, da = ((to.a - from.a) % 360 + 540) % 360 - 180;
+    idleRun(function (t) {
+      var e = ease(t);
+      return { x: lerp(from.x, to.x, e), y: lerp(from.y, to.y, e), a: from.a + da * e,
+        k: Math.exp(lerp(Math.log(from.k), Math.log(to.k), e) - arc * Math.sin(Math.PI * e)) };
+    }, ms, done);
+  }
   function idleTour() {
-    var gen = ++idle.gen;
-    if (!idleFrame() || flight) { idleArm(); return; }
-    var stops = frames.filter(function (f) {
-      return !f.stop && (LAYOUT.flow || {})[f.key] && !(SPEC[f.key] && SPEC[f.key].in != null);
-    });
-    var a = stops[0], b = stops[stops.length - 1];
-    function step(to, ms, arc, pause, then) {
-      idleMove(to, ms, arc, function () {
-        if (gen === idle.gen) idle.t = setTimeout(function () { if (gen === idle.gen) then(); }, pause);
-      });
-    }
-    // 寄るのは、となりのスライドも画面に入る高さまでにとどめる
-    function near(f) { return { x: f.x, y: f.y, a: 0, k: 0.5 / f.s }; }
+    var gen = ++idle.gen, home = idleFrame();
+    if (!home || flight) { idleArm(); return; }
+    // 全体が見える倍率の1.6倍の高さで回る。楕円の中心はスライドの位置の平均にして、元のスライドに一番近い位置から回り始める
+    var k = overviewK() * 1.6, hx = innerWidth / 2 / fit() / k, hy = innerHeight / 2 / fit() / k;
+    // 楕円は、カメラの映す範囲がキャンバスから大きくはみ出さない大きさにする
+    var all = frames.filter(function (f) { return !f.stop; });
+    var cx = all.reduce(function (v, f) { return v + f.x; }, 0) / all.length, cy = all.reduce(function (v, f) { return v + f.y; }, 0) / all.length;
+    var rx = Math.max(0, Math.min(cx - box.x0, box.x1 - cx) - hx * 0.6), ry = Math.max(0, Math.min(cy - box.y0, box.y1 - cy) - hy * 0.6);
+    var th0 = Math.atan2((home.y - cy) / (ry || 1), (home.x - cx) / (rx || 1));
+    function on(th) { return { x: cx + rx * Math.cos(th0 + th), y: cy + ry * Math.sin(th0 + th), a: 0, k: k }; }
     idle.on = true;
     hush();
     viewport.classList.add('wide');
-    if (a) idleLight([a, b]);
-    step(tools.whole(), 1800, 0, 800, function () {
-      viewport.classList.remove('wide');
-      if (!a) { idleHome(2400); return; }
-      step(near(a), 1600, 0, 0, function () {
-        step(near(b), 2400, 0, 800, function () { idleHome(2400); });
+    idleMove(on(0), 1300, 0, function () {
+      if (gen !== idle.gen) return;
+      // 一周の始めと終わりだけ速さを上げ下げして、間は一定の速さで回る
+      var r = 0.12;
+      idleRun(function (t) {
+        var u = t < r ? t * t / (2 * r) : t > 1 - r ? 1 - r - (1 - t) * (1 - t) / (2 * r) : t - r / 2;
+        return on(Math.PI * 2 * u / (1 - r));
+      }, 7000, function () {
+        if (gen === idle.gen) idleHome(1400);
       });
     });
   }
