@@ -579,7 +579,7 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
   else if (!Recognition) $("mic").disabled = true;
   else {
     recognition = new Recognition();
-    recognition.lang = "ja-JP";
+    recognition.lang = config.lang;
     recognition.continuous = true;
     recognition.interimResults = true;
     recognition.onresult = function (e) {

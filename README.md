@@ -66,6 +66,7 @@ Node.jsだけで動く。追加のパッケージはEven G2と連携するとき
 | `advance` | 聞き取りで台本を送るタイミング。`early`は言い終わる少し前、`done`は言い終わった後。省略すると`early` |
 | `voice` | 聞き取りに使うマイク。`pc`はこのPCのマイク、`g2`はEven G2のマイク。省略すると`pc` |
 | `engine` | 音声認識。`chrome`はChromeのWeb Speech API、`mac`はmacOSの音声認識。省略すると`chrome` |
+| `lang` | 聞き取る言語。`en-US`のように書く。省略すると`ja-JP` |
 
 `slides`と`notes`は`deck.json`のあるフォルダから見た相対の場所か、絶対の場所か、`~/`で始まる場所で書く。リポジトリの外のファイルも指定できる。
 

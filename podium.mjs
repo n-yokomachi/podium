@@ -38,13 +38,14 @@ const highlightsFile = path.join(deckDir, "highlights.json");
 function raw() {
   const c = JSON.parse(fs.readFileSync(deckFile, "utf8"));
   // advanceは聞き取りで台本を送るタイミング。earlyは言い終わる少し前、doneは言い終わった後
-  // voiceは聞き取りに使うマイク。pcはこのPCのマイク、g2はEven G2のマイク
+  // voiceは聞き取りに使うマイク。pcはこのPCのマイク、g2はEven G2のマイク。langは聞き取る言語（BCP 47の形）
   return {
     title: c.title || path.basename(deckDir), minutes: c.minutes || 0, slides: c.slides || "", notes: c.notes || "",
     advance: c.advance === "done" ? "done" : "early", voice: c.voice === "g2" ? "g2" : "pc",
-    engine: c.engine === "mac" ? "mac" : "chrome",
+    engine: c.engine === "mac" ? "mac" : "chrome", lang: language(c.lang),
   };
 }
+function language(v) { return /^[a-z]{2,3}-[A-Z]{2}$/.test(String(v)) ? v : "ja-JP"; }
 function config() {
   const c = raw();
   return { ...c, slides: locate(c.slides), notes: c.notes ? locate(c.notes) : null };
@@ -59,7 +60,10 @@ function saveConfig(body) {
     advance: body.advance === "done" ? "done" : "early",
     voice: body.voice === "g2" ? "g2" : "pc",
     engine: body.engine === "mac" ? "mac" : "chrome",
+    // 設定の画面に言語の欄は無いので、deck.jsonに書いてある値を残す
+    lang: raw().lang,
   };
+  if (c.lang === "ja-JP") delete c.lang;
   if (!c.title) return "題名を入れてください";
   if (!c.slides || !fs.existsSync(path.join(locate(c.slides), "index.html"))) return "スライドのフォルダにindex.htmlがありません";
   if (c.notes && !(fs.existsSync(locate(c.notes)) && fs.statSync(locate(c.notes)).isFile())) return "台本のファイルがありません";
@@ -122,7 +126,7 @@ function hearStart() {
   if (!fs.existsSync(hearFile) || fs.statSync(hearFile).mtimeMs < fs.statSync(hearSource).mtimeMs) {
     execFileSync("swiftc", ["-O", hearSource, "-o", hearFile], { stdio: ["ignore", "ignore", "inherit"] });
   }
-  const child = hearing = spawn(hearFile, ["ja-JP"], { stdio: ["pipe", "pipe", "inherit"] });
+  const child = hearing = spawn(hearFile, [raw().lang], { stdio: ["pipe", "pipe", "inherit"] });
   let rest = "";
   child.stdout.setEncoding("utf8");
   child.stdout.on("data", (text) => {
