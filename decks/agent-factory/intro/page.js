@@ -15,7 +15,7 @@
     ".pi.still>*{transition:none}",
     // 1枚目
     ".pi-sheet{position:absolute;left:0;top:0;bottom:0;width:720px;padding:0 60px 0 81px;display:flex;flex-direction:column;justify-content:center;background:var(--pd-bg,#0b0e13);border-right:1px solid var(--pd-line,#2a3140);box-shadow:-50vw 0 0 var(--pd-bg,#0b0e13)}",
-    ".pi-name{margin:0 0 56px;font:700 120px/1 'Helvetica Neue',Helvetica,sans-serif;letter-spacing:-3px}",
+    ".pi-name{margin:0 0 56px;font:700 60px/1.2 'Hiragino Sans','Noto Sans JP',sans-serif}",
     ".pi-row{padding:26px 0;border-top:1px solid var(--pd-line,#2a3140);font-weight:700;font-size:30px}",
     ".pi-row:last-child{border-bottom:1px solid var(--pd-line,#2a3140)}",
     // キャンバスの上で、カメラが見る場所を示す枠がスライドを順に巡る
@@ -40,7 +40,7 @@
 
   var title = "<style>" + css + "</style>" +
     '<div class="pi"><div class="pi-sheet">' +
-      '<div class="pi-name">podium</div>' +
+      '<div class="pi-name">自作プレゼンツール</div>' +
       '<div class="pi-row">音声認識でスライドを自動進行</div>' +
       '<div class="pi-row">スマートグラスEven G2と連携</div>' +
     '</div><div class="pi-cam"></div></div>';
