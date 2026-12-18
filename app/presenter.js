@@ -46,13 +46,18 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
       if (s.since) { s.base = elapsed(); s.since = null; } else s.since = Date.now();
       draw();
       tellDeck();
+      tellGlasses();
     }
     setInterval(draw, 250);
+    // メガネは受け取った時間から秒を自分で数える。ずれないように動いている間は1分ごとに送り直す
+    setInterval(function () { if (s.since) tellGlasses(); }, 60000);
     return {
       toggle: toggle,
-      reset: function () { s.base = 0; s.since = null; draw(); tellDeck(); },
+      reset: function () { s.base = 0; s.since = null; draw(); tellDeck(); tellGlasses(); },
       // 一度でも動かしたか。スライドは発表が始まったかどうかの判断に使う
       started: function () { return !!s.since || s.base > 0; },
+      // メガネに送る形。minutesは持ち時間（分）で、0なら残りを出さない
+      state: function () { return { elapsed: elapsed(), running: !!s.since, minutes: config.minutes > 0 ? config.minutes : 0 }; },
     };
   })();
   $("toggle").addEventListener("click", timer.toggle);
@@ -466,7 +471,8 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
   // 聞き取りに使うマイクがEven G2のときは、今のブロックから先の台本をメガネに出す。
   // 聞き取りの間は、メガネのマイクの音をサーバーから受け取って、このPCのマイクの代わりに認識へ渡す
   // メガネの画面からはみ出すとスクロールのバーが出るので、収まる行数だけを出す。画面は576×288で、1行の高さは27である
-  var G2_LINES = 9, G2_WIDTH = 568;
+  // 1行目はタイマーに使うので、台本は残りの8行に収める
+  var G2_LINES = 8, G2_WIDTH = 568;
   // 行数はメガネのフォントの幅で測る。ライブラリを読み込めないときは、1行を全角26文字として見積もる
   var lines = function (text) {
     return text.split("\n").reduce(function (n, row) { return n + Math.max(1, Math.ceil(row.length / 26)); }, 0);
@@ -503,7 +509,9 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
       if (next) text += "\n\n" + next;
       if (next !== line(i)) break;
     }
-    var state = JSON.stringify(ping ? { text: text, mic: listening, ping: ping } : { text: text, mic: listening });
+    var state = { text: text, mic: listening, timer: timer.state() };
+    if (ping) state.ping = ping;
+    state = JSON.stringify(state);
     if (state === told) return;
     told = state;
     fetch("/g2/state", { method: "POST", body: state });
@@ -518,7 +526,8 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
       heard((said + r.text).slice(-200));
       if (r.final) said = r.text;
     });
-    feed.addEventListener("glasses", function (e) { $("mic").classList.toggle("on", +e.data > 0); });
+    // サーバーはつないだメガネに最後に受け取った状態を渡す。タイマーの経過が古いので今の値を送り直す
+    feed.addEventListener("glasses", function (e) { $("mic").classList.toggle("on", +e.data > 0); tellGlasses(); });
     // メガネのスクロールで、メガネに出すブロックだけを前後に動かす。タップ（0）で今のブロックへ戻す
     feed.addEventListener("move", function (e) {
       if (block !== peekFrom) peek = 0;

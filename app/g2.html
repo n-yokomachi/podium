@@ -23,6 +23,7 @@
     <dt>メガネ</dt><dd id="glasses">つないでいます</dd>
     <dt>PC</dt><dd id="pc">つないでいます</dd>
     <dt>マイク</dt><dd id="mic">オフ</dd>
+    <dt>タイマー</dt><dd id="timer"></dd>
   </dl>
   <pre id="text"></pre>
 </main>
@@ -33,18 +34,27 @@ const at = window.PODIUM || { base: ".", key: location.search };
 const $ = (id) => document.getElementById(id);
 function show(id, text, ok) { $(id).textContent = text; $(id).className = ok ? "ok" : "ng"; }
 
-const NAME = "script";
+const NAME = "script", CLOCK = "timer";
+// 文字の枠には右寄せの指定がないので、タイマーは最も長い表示（「00:00　残り +00:00」の179px）が収まる幅の枠を右上に作る。
+// 短いときは左に空白を入れて右端をそろえる。幅はメガネのフォントの文字の幅（px）である
+const CLOCK_BOX = 192, CLOCK_MAX = 179, SPACE = 5;
+const WIDTH = { "1": 8, "4": 13, "7": 13, ":": 4, "+": 10, " ": 5, "　": 20, "残": 20, "り": 20 };
+const width = (text) => [...text].reduce((n, c) => n + (WIDTH[c] || 12), 0);
 const SEND = 3200; // PCへ1度に送る音の大きさ（バイト）。16kHzの16ビットで0.1秒に当たる
 
 let bridge = null, sdk = null;
 try {
   sdk = await import("./sdk.js" + location.search);
   bridge = await sdk.waitForEvenAppBridge();
+  // 右上にタイマー、その下に台本を出す。タイマーの枠だけを毎秒書き換えるので台本は書き直さない
   const result = await bridge.createStartUpPageContainer({
-    containerTotalNum: 1,
+    containerTotalNum: 2,
     textObject: [{
-      xPosition: 0, yPosition: 0, width: 576, height: 288, borderWidth: 0, borderColor: 5, paddingLength: 4,
+      xPosition: 0, yPosition: 34, width: 576, height: 254, borderWidth: 0, borderColor: 5, paddingLength: 4,
       containerID: 1, containerName: NAME, content: "podium", isEventCapture: 1,
+    }, {
+      xPosition: 576 - CLOCK_BOX, yPosition: 0, width: CLOCK_BOX, height: 34, borderWidth: 0, borderColor: 5, paddingLength: 4,
+      containerID: 2, containerName: CLOCK, content: " ", isEventCapture: 0,
     }],
   });
   if (result !== sdk.StartUpPageCreateResult.success) throw new Error("画面を作れませんでした（" + result + "）");
@@ -54,18 +64,36 @@ try {
   show("glasses", String(e.message || e), false);
 }
 
-// ---- 台本 ----
-// メガネへの書き込みは遅いので、続けて届いた分は最後の1つだけを書く
-let want = "", shown = "", writing = false;
+// ---- 台本とタイマー ----
+// メガネへの書き込みは遅いので、続けて届いた分は枠ごとに最後の1つだけを書く。書き込みは1つずつ順に行う
+const want = { 1: "", 2: "" }, shown = { 1: "", 2: "" };
+let writing = false;
 async function draw() {
   if (writing || !bridge) return;
   writing = true;
-  while (shown !== want) {
-    shown = want;
-    await bridge.textContainerUpgrade({ containerID: 1, containerName: NAME, content: shown || " " }).catch(() => {});
+  for (let id = 1; id <= 2; id = shown[1] !== want[1] ? 1 : id + 1) {
+    if (shown[id] === want[id]) continue;
+    shown[id] = want[id];
+    await bridge.textContainerUpgrade({ containerID: id, containerName: id === 1 ? NAME : CLOCK, content: shown[id] || " " }).catch(() => {});
   }
   writing = false;
 }
+
+// PCから届いた経過時間を元に秒をここで数える。PCは操作したときと動いている間の1分ごとに送ってくる
+let clock = null; // { base: 受け取ったときの経過ミリ秒, at: 受け取った時刻, running, minutes }
+function fmt(ms) {
+  const sec = Math.floor(Math.abs(ms) / 1000);
+  return String(Math.floor(sec / 60)).padStart(2, "0") + ":" + String(sec % 60).padStart(2, "0");
+}
+function tick() {
+  if (!clock) return;
+  const e = clock.base + (clock.running ? Date.now() - clock.at : 0), left = clock.minutes * 60000 - e;
+  const text = fmt(e) + (clock.minutes > 0 ? "　残り " + (left < 0 ? "+" : "") + fmt(left) : "");
+  $("timer").textContent = text;
+  want[2] = " ".repeat(Math.max(0, Math.round((CLOCK_MAX - width(text)) / SPACE))) + text;
+  draw();
+}
+setInterval(tick, 250);
 
 // ---- マイク ----
 let micOn = false;
@@ -111,7 +139,9 @@ source.onopen = () => show("pc", "つながっています", true);
 source.onerror = () => show("pc", "つながっていません", false);
 source.onmessage = (e) => {
   const state = JSON.parse(e.data);
-  $("text").textContent = want = state.text;
+  $("text").textContent = want[1] = state.text;
+  if (state.timer) clock = { base: state.timer.elapsed, at: Date.now(), running: state.timer.running, minutes: state.timer.minutes };
+  tick();
   draw();
   setMic(state.mic);
   // 発表者の画面の「接続を確認する」に応える
