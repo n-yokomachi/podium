@@ -148,6 +148,7 @@
 
   // 続きのページ（cont）は前のページと同じ枠に重ねる。枠がキャンバス上の1か所になる。
   // 前に出たページと同じ内容のページ（dup）は、枠を作らず元の枠へ戻る
+  // HTMLのページはpdfにページ番号を持つとき（PDFのページを置き換えたとき）だけ、その番号で配置する
   var frames = [], seq = [], REVEAL = LAYOUT.reveal || {};
   PAGES.forEach(function (p, i) {
     var last = frames[frames.length - 1];
@@ -164,7 +165,7 @@
       seq.push({ f: frames.length - 1, s: last.pages.length - 1 });
       return;
     }
-    frames.push({ pages: [i], key: p.html ? null : p.pdf + (p.timeline ? 'b' : ''), chapter: p.chapter, timeline: p.timeline || null,
+    frames.push({ pages: [i], key: p.html && !p.pdf ? null : p.pdf + (p.timeline ? 'b' : ''), chapter: p.chapter, timeline: p.timeline || null,
       live: !!(p.timeline || p.live || (REVEAL[p.pdf] && !p.track && !p.html)), stop: !!p.whole, track: !!p.track });
     for (var s = 0; s < (p.timeline ? p.timeline.stops.length : 1); s++) seq.push({ f: frames.length - 1, s: s });
   });
@@ -175,7 +176,7 @@
 
   // 配置は設定（LAYOUT.frames）で決める。キーはPDFのページ番号で、登壇の履歴の枠は番号にbを付ける。
   // x、yは枠の中心、sは大きさ、aは向き。inを書くと、そのページの枠の中の座標（左上が0,0）と、その枠に対する大きさと向きになる。
-  // fadeを書いた枠は、カメラが寄るまで見えない
+  // fadeを書いた枠は、カメラが寄るまで見えない。panを書いた枠へ先へ進んで入るときは、横へ動いて中心を合わせてから奥へ寄る
   var SPEC = LAYOUT.frames || {}, WOBBLE = [1.5, -2, 2, -1.5, 1], byKey = {};
   frames.forEach(function (f) {
     if (f.stop) return;
@@ -409,7 +410,8 @@
     done();
   }
   // far: 章をまたぐ移動。全体が見えるまで引いてから次へ寄る
-  function fly(to, far, done, ms) {
+  // pan: 先に横へ動いて行き先の中心を画面の中央に合わせ、止まらずにそのまま奥へ寄る
+  function fly(to, far, done, ms, pan) {
     endFlight();
     var from = { x: cam.x, y: cam.y, a: cam.a, k: cam.k };
     var da = ((to.a - from.a) % 360 + 540) % 360 - 180;
@@ -425,7 +427,8 @@
     };
     (function tick(now) {
       var t = Math.min(1, (now - t0) / dur), e = ease(t);
-      var x = lerp(from.x, to.x, e), y = lerp(from.y, to.y, e), k = Math.exp(lerp(Math.log(from.k), Math.log(to.k), e));
+      var ep = pan ? ease(Math.min(1, t / 0.35)) : e, ek = pan ? ease(Math.max(0, (t - 0.15) / 0.85)) : e;
+      var x = lerp(from.x, to.x, ep), y = lerp(from.y, to.y, ep), k = Math.exp(lerp(Math.log(from.k), Math.log(to.k), ek));
       if (far) {
         var w = smooth(t / 0.36) * smooth((1 - t) / 0.36);
         x = lerp(x, whole.x, w * 0.92); y = lerp(y, whole.y, w * 0.92);
@@ -821,7 +824,8 @@
       // 最後のページ（LAYOUT.finale）へは、キャンバス全体まで引いて全部のスライドを見せてから寄る
       if (forward && String(LAYOUT.finale) === String(f.key)) {
         fly(tools.whole(), false, function () { finale = setTimeout(function () { fly(target, false, arrive, 1000); }, 400); }, 1300);
-      } else fly(target, far, arrive);
+      } else if (forward && SPEC[f.key] && SPEC[f.key].pan) fly(target, false, arrive, 1700, true);
+      else fly(target, far, arrive);
     } else {
       cam = target;
       render();

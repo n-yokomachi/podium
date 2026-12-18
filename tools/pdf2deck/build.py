@@ -1,6 +1,6 @@
 """CanvaのPDFから、カメラが移動するスライドのHTMLを作る。
 
-使い方: python3 build.py <PDF> <出力先のフォルダ> [--chapters 1,6,13] [--timeline 2,3,4] [--layout 設定.json] [--title 題名] [--insert 4:フォルダ]
+使い方: python3 build.py <PDF> <出力先のフォルダ> [--chapters 1,6,13] [--timeline 2,3,4] [--layout 設定.json] [--title 題名] [--insert 4:フォルダ] [--replace 1:フォルダ]
 pdftocairoとpdftoppm（poppler）が要る。出力先にindex.html、timeline.js、theme.js、pages/、thumbs/を書く。
 
 - 各ページはPDFのベクターのまま使う。前のページに無い要素にclass="new"を付け、
@@ -11,6 +11,8 @@ pdftocairoとpdftoppm（poppler）が要る。出力先にindex.html、timeline.
 - --chaptersは章の最初のページ番号である。章をまたぐ移動では、キャンバス全体が見えるまでカメラが引く。
 - --layoutは配置と動きの設定のJSONである。書き方はREADMEにある。
 - --insert ページ番号:フォルダ は、HTMLで書いたページをそのPDFのページの後ろに差し込む。フォルダのpage.jsを読み込む。
+- --replace ページ番号:フォルダ は、そのPDFのページをHTMLで書いたページに置き換える。page.jsはpdfに同じページ番号を書く。
+  配置の設定はそのページ番号のまま使える。
 """
 import argparse, hashlib, html, json, re, shutil, subprocess, tempfile
 import xml.etree.ElementTree as ET
@@ -297,13 +299,18 @@ def main(pdf, dest, title):
     for f in thumbs.glob("p-*.jpg"):
         f.rename(thumbs / f"p{int(f.stem.split('-')[1]):02d}.jpg")
     files = [(int(f.name[1:3]), f"pages/{f.name}") for f in sorted(out.glob("p*.js"))]
-    # 差し込むページは、フォルダごとextra/へコピーして、指定したページの後ろで読み込む
-    for after, src in INSERT:
+    # 差し込むページと置き換えるページは、フォルダごとextra/へコピーする。
+    # 差し込むページは指定したページの後ろで、置き換えるページは元のページの代わりに読み込む
+    def extra(src):
         to = dest / "extra" / src.name
         shutil.rmtree(to, ignore_errors=True)
         shutil.copytree(src, to)
+        return f"extra/{src.name}/page.js"
+    for page, src in REPLACE:
+        files = [(p, extra(src) if f == f"pages/p{page:02d}.js" else f) for p, f in files]
+    for after, src in INSERT:
         at = max((i + 1 for i, (p, _) in enumerate(files) if p <= after), default=0)
-        files.insert(at, (after, f"extra/{src.name}/page.js"))
+        files.insert(at, (after, extra(src)))
     (out / "index.js").write_text("".join(f'document.write(\'<script src="{f}"><\\/script>\');\n' for _, f in files))
     print("pages:", n)
 
@@ -321,11 +328,14 @@ if __name__ == "__main__":
     ap.add_argument("--title")
     ap.add_argument("--layout", type=Path)
     ap.add_argument("--insert", action="append", default=[], metavar="ページ番号:フォルダ")
+    ap.add_argument("--replace", action="append", default=[], metavar="ページ番号:フォルダ")
     a = ap.parse_args()
     CHAPTERS, TIMELINE = a.chapters, a.timeline
     LAYOUT = json.loads(a.layout.read_text()) if a.layout else {}
     STACK = [tuple(r) for r in LAYOUT.get("stack", [])]
     WHOLE = set(LAYOUT.get("whole", []))
     SAME = LAYOUT.get("same", {})
-    INSERT = [(int(v.split(":", 1)[0]), Path(v.split(":", 1)[1]).expanduser().resolve()) for v in a.insert]
+    def folder(v): return int(v.split(":", 1)[0]), Path(v.split(":", 1)[1]).expanduser().resolve()
+    INSERT = [folder(v) for v in a.insert]
+    REPLACE = [folder(v) for v in a.replace]
     main(a.pdf, a.dest, a.title or Path(a.pdf).stem)
