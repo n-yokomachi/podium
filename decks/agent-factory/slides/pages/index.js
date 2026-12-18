@@ -1,4 +1,4 @@
-document.write('<script src="pages/p01.js"><\/script>');
+document.write('<script src="extra/cover/page.js"><\/script>');
 document.write('<script src="pages/p02.js"><\/script>');
 document.write('<script src="pages/p02b.js"><\/script>');
 document.write('<script src="extra/intro/page.js"><\/script>');

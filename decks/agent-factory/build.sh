@@ -3,4 +3,4 @@
 # PDFを省略すると、このフォルダのslides.pdfを使う。slides.pdfはgitで管理していない
 cd "$(dirname "$0")"
 python3 ../../tools/pdf2deck/build.py "${1:-slides.pdf}" slides \
-  --title "Agents inside a factory of agents inside a factory of..." --timeline 2,3,4 --layout layout.json --insert 4:intro
+  --title "Agents inside a factory of agents inside a factory of..." --timeline 2,3,4 --layout layout.json --insert 4:intro --replace 1:cover
