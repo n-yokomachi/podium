@@ -68,10 +68,6 @@
   @keyframes breathe { 50% { opacity: .35; } }
   @keyframes dot3 { 0%, 55%, 100% { opacity: 1; } 28% { opacity: .15; } }
   .prog-dot { fill: #3fa798; }
-  /* 待機中にキャンバスを引いている間だけ、スライドの区切りを薄い輪郭で見せる */
-  .frame { outline: 12px solid transparent; transition: opacity .45s ease-out, outline-color .6s ease; }
-  #viewport.wide .frame { outline-color: rgba(148, 163, 184, .28); }
-  [data-theme="light"] #viewport.wide .frame { outline-color: rgba(71, 85, 105, .3); }
   /* キャンバス全体を見せるページ。中身はカメラと一緒に動かさず画面に重ねる */
   #overlay { position: fixed; left: 50%; top: 50%; width: 1440px; height: 810px; pointer-events: none; }
   .stop { position: absolute; inset: 0; visibility: hidden; }
@@ -690,7 +686,6 @@
     // 途中の移動は行き先へ飛ばさずに止める。次の移動は今の位置から始まる
     if (idle.on && flight) { cancelAnimationFrame(flight.raf); flight = null; }
     idle.on = false;
-    viewport.classList.remove('wide');
   }
   // 待機中のカメラの移動。pathは0から1の進み具合からカメラの位置を返す
   function idleRun(path, ms, done) {
@@ -729,7 +724,6 @@
     function on(th) { return { x: cx + rx * Math.cos(th0 + th), y: cy + ry * Math.sin(th0 + th), a: 0, k: k }; }
     idle.on = true;
     hush();
-    viewport.classList.add('wide');
     idleMove(on(0), 1300, 0, function () {
       if (gen !== idle.gen) return;
       // 一周の始めと終わりだけ速さを上げ下げして、間は一定の速さで回る
