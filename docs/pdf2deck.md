@@ -1,5 +1,7 @@
 # pdf2deck
 
+[日本語](pdf2deck.ja.md)
+
 `tools/pdf2deck` turns a PDF exported from Canva into HTML slides with a moving camera. The slides sit on one large canvas, and the camera pans, rotates, and zooms to show them. It needs poppler's `pdftocairo` and `pdftoppm`.
 
 ```sh
@@ -19,7 +21,7 @@ A page that shares most of its elements with the previous page becomes a continu
 
 ## Placement and motion settings
 
-The position, size, and rotation of slides express how they relate to each other. The thinking behind placement and past mistakes are in `slide-layout-guide.md` (Japanese). Slides not in the settings are laid out left to right below the configured ones.
+The position, size, and rotation of slides express how they relate to each other. The thinking behind placement and past mistakes are in `slide-layout-guide.md`. Slides not in the settings are laid out left to right below the configured ones.
 
 ```json
 {

@@ -1,6 +1,8 @@
 # Even G2
 
-If you set the microphone setting (聞き取りに使うマイク) to Even G2, the script is shown on the Even G2 smart glasses and their microphone is used for listening. You can step away from the computer and the script and slides still advance as you read from the glasses. This feature is experimental.
+[日本語](even-g2.ja.md)
+
+If you set "Microphone for listening" in settings to Even G2, the script is shown on the Even G2 smart glasses and their microphone is used for listening. You can step away from the computer and the script and slides still advance as you read from the glasses. This feature is experimental.
 
 ```
 Even G2 ──Bluetooth── Even App (smartphone) ──Wi-Fi── podium (computer) ── Chrome
@@ -17,7 +19,7 @@ Setup:
 5. Scan the QR code in the Even App. The script appears on the glasses and the dot on the presenter view's microphone button turns green
 6. Press the microphone button in the presenter view. The glasses' microphone turns on and listening starts
 
-- The connection check button (接続を確認する) in settings turns listening on for 6 seconds. It shows the round trip to the glasses page, the connection to the glasses, the glasses' microphone audio, and the recognition result. What you say during the check does not move the script. When the microphone setting is this computer (このPC), it checks only the speech recognizer
+- The "Check connection" button in settings turns listening on for 6 seconds. It shows the round trip to the glasses page, the connection to the glasses, the glasses' microphone audio, and the recognition result. What you say during the check does not move the script. When the microphone is set to "This PC", it checks only the speech recognizer
 - The glasses show the same timer as the presenter view at the top right. The glasses count the seconds. The computer sends the elapsed time whenever you operate the timer and every minute while it runs
 - The glasses show the previous block, the current block, and the following blocks from top to bottom. The current block starts with "■". Following blocks are shown as far as they fit. Text that does not fit is cut off so that no scroll bar appears. The number of lines is `G2_LINES` in `app/presenter.js`
 - Scrolling on the temple moves only the blocks shown on the glasses. The block you are viewing starts with "□". The script position and the slide do not move. Tapping, or the talk moving on to the next block, returns to the current block

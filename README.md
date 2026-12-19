@@ -1,5 +1,7 @@
 # podium
 
+[日本語](README.ja.md)
+
 A tool for giving talks with HTML slides. It shows a presenter view with the next slide, a timer, and your script, and keeps it in sync with the audience view.
 
 - Works with any HTML slides that have an `index.html`
@@ -7,7 +9,9 @@ A tool for giving talks with HTML slides. It shows a presenter view with the nex
 - Shows the script on Even G2 smart glasses (experimental)
 - Includes `pdf2deck`, which turns a PDF into slides with a moving camera
 
-The UI is in Japanese.
+The UI is available in English and Japanese. It follows the browser language, and you can change it in settings.
+
+[![Introducing podium, a voice-driven presentation tool](docs/images/podium-video.png)](https://youtu.be/bGOSAh6w94E)
 
 ## Usage
 
