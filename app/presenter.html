@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>発表者の画面</title>
+<title data-i18n="page">発表者の画面</title>
 <link rel="stylesheet" href="/app/presenter.css">
 </head>
 <body>
@@ -28,8 +28,8 @@
 <header>
   <h1 id="title"></h1>
   <span class="tools">
-    <button id="gear" class="icon" type="button" title="設定" aria-label="設定"><svg><use href="#i-gear"/></svg></button>
-    <button id="open" class="icon" type="button" title="閲覧者の画面を開く" aria-label="閲覧者の画面を開く">
+    <button id="gear" class="icon" type="button" title="設定" aria-label="設定" data-i18n-title="settings" data-i18n-label="settings"><svg><use href="#i-gear"/></svg></button>
+    <button id="open" class="icon" type="button" title="閲覧者の画面を開く" aria-label="閲覧者の画面を開く" data-i18n-title="openAudience" data-i18n-label="openAudience">
       <svg><use href="#i-screen"/></svg><span class="dot"></span>
     </button>
   </span>
@@ -37,38 +37,44 @@
 
 <dialog id="settings">
   <form id="settings-form" method="dialog">
-    <label>題名<input name="title" type="text" required></label>
-    <label>持ち時間（分）<input name="minutes" type="number" min="0" max="999" step="1" inputmode="numeric"></label>
-    <label>スライドのフォルダ<input name="slides" type="text" required spellcheck="false"></label>
-    <label>台本のファイル<input name="notes" type="text" spellcheck="false"></label>
+    <label><span data-i18n="fTitle">題名</span><input name="title" type="text" required></label>
+    <label><span data-i18n="fMinutes">持ち時間（分）</span><input name="minutes" type="number" min="0" max="999" step="1" inputmode="numeric"></label>
+    <label><span data-i18n="fSlides">スライドのフォルダ</span><input name="slides" type="text" required spellcheck="false"></label>
+    <label><span data-i18n="fNotes">台本のファイル</span><input name="notes" type="text" spellcheck="false"></label>
     <fieldset>
-      <legend>聞き取りで台本を送るタイミング</legend>
-      <label><input name="advance" type="radio" value="early">言い終わる少し前</label>
-      <label><input name="advance" type="radio" value="done">言い終わった後</label>
+      <legend data-i18n="fAdvance">聞き取りで台本を送るタイミング</legend>
+      <label><input name="advance" type="radio" value="early"><span data-i18n="advEarly">言い終わる少し前</span></label>
+      <label><input name="advance" type="radio" value="done"><span data-i18n="advDone">言い終わった後</span></label>
     </fieldset>
     <fieldset>
-      <legend>聞き取りに使うマイク</legend>
-      <label><input name="voice" type="radio" value="pc">このPC</label>
+      <legend data-i18n="fVoice">聞き取りに使うマイク</legend>
+      <label><input name="voice" type="radio" value="pc"><span data-i18n="voicePc">このPC</span></label>
       <label><input name="voice" type="radio" value="g2">Even G2</label>
     </fieldset>
     <fieldset>
-      <legend>音声認識</legend>
+      <legend data-i18n="fEngine">音声認識</legend>
       <label><input name="engine" type="radio" value="chrome">Chrome</label>
       <label><input name="engine" type="radio" value="mac">macOS</label>
     </fieldset>
     <fieldset id="theme">
-      <legend>スライドの配色</legend>
-      <label><input name="theme" type="radio" value="dark">ダーク</label>
-      <label><input name="theme" type="radio" value="light">ライト</label>
+      <legend data-i18n="fTheme">スライドの配色</legend>
+      <label><input name="theme" type="radio" value="dark"><span data-i18n="themeDark">ダーク</span></label>
+      <label><input name="theme" type="radio" value="light"><span data-i18n="themeLight">ライト</span></label>
+    </fieldset>
+    <fieldset>
+      <legend data-i18n="fLang">言語</legend>
+      <label><input name="lang" type="radio" value="auto"><span data-i18n="langAuto">自動</span></label>
+      <label><input name="lang" type="radio" value="ja">日本語</label>
+      <label><input name="lang" type="radio" value="en">English</label>
     </fieldset>
     <div class="check">
-      <button class="icon text" type="button" id="check-run">接続を確認する</button>
+      <button class="icon text" type="button" id="check-run" data-i18n="checkRun">接続を確認する</button>
       <dl id="check"></dl>
     </div>
     <p id="settings-error" class="error" role="alert"></p>
     <div class="actions">
-      <button class="icon text" type="button" id="settings-cancel">キャンセル</button>
-      <button class="icon text primary" type="submit">保存</button>
+      <button class="icon text" type="button" id="settings-cancel" data-i18n="cancel">キャンセル</button>
+      <button class="icon text primary" type="submit" data-i18n="save">保存</button>
     </div>
   </form>
 </dialog>
@@ -77,29 +83,29 @@
   <section class="left">
     <div class="screen" id="stage">
       <iframe id="current" src="/deck/?podium=preview" tabindex="-1"></iframe>
-      <div id="marks" hidden title="ドラッグで強調する場所を加える"></div>
+      <div id="marks" hidden title="ドラッグで強調する場所を加える" data-i18n-title="marksHint"></div>
     </div>
     <div class="nav">
-      <button id="prev" class="icon" type="button" title="戻る（←）" aria-label="戻る"><svg><use href="#i-prev"/></svg></button>
+      <button id="prev" class="icon" type="button" title="戻る（←）" aria-label="戻る" data-i18n-title="prev" data-i18n-label="prevLabel"><svg><use href="#i-prev"/></svg></button>
       <span id="position" class="num"></span>
-      <button id="forward" class="icon" type="button" title="進む（→ / Space）" aria-label="進む"><svg><use href="#i-next"/></svg></button>
+      <button id="forward" class="icon" type="button" title="進む（→ / Space）" aria-label="進む" data-i18n-title="forward" data-i18n-label="forwardLabel"><svg><use href="#i-next"/></svg></button>
     </div>
 
     <div class="timer" id="timer">
-      <div class="face" title="経過"><svg><use href="#i-stopwatch"/></svg><span id="elapsed" class="big num">00:00</span></div>
-      <div class="face" id="remain-box" title="残り"><svg><use href="#i-hourglass"/></svg><span id="remain" class="big num">--:--</span></div>
+      <div class="face" title="経過" data-i18n-title="elapsed"><svg><use href="#i-stopwatch"/></svg><span id="elapsed" class="big num">00:00</span></div>
+      <div class="face" id="remain-box" title="残り" data-i18n-title="remain"><svg><use href="#i-hourglass"/></svg><span id="remain" class="big num">--:--</span></div>
       <div class="side">
         <div class="row">
-          <button id="toggle" class="icon" type="button" title="タイマーの開始と一時停止（T）" aria-label="タイマーの開始と一時停止"><svg><use id="toggle-icon" href="#i-play"/></svg></button>
-          <button id="reset" class="icon" type="button" title="タイマーを0に戻す" aria-label="タイマーを0に戻す"><svg><use href="#i-reset"/></svg></button>
+          <button id="toggle" class="icon" type="button" title="タイマーの開始と一時停止（T）" aria-label="タイマーの開始と一時停止" data-i18n-title="toggle" data-i18n-label="toggleLabel"><svg><use id="toggle-icon" href="#i-play"/></svg></button>
+          <button id="reset" class="icon" type="button" title="タイマーを0に戻す" aria-label="タイマーを0に戻す" data-i18n-title="reset" data-i18n-label="reset"><svg><use href="#i-reset"/></svg></button>
         </div>
-        <div class="row" title="今の時刻"><svg><use href="#i-clock"/></svg><span id="clock" class="num"></span></div>
+        <div class="row" title="今の時刻" data-i18n-title="clock"><svg><use href="#i-clock"/></svg><span id="clock" class="num"></span></div>
       </div>
     </div>
   </section>
 
   <section class="right">
-    <div class="screen small" id="upnext" title="次のスライド">
+    <div class="screen small" id="upnext" title="次のスライド" data-i18n-title="upnext">
       <iframe id="next" src="/deck/?podium=next" tabindex="-1"></iframe>
       <div id="last" class="last" hidden><svg><use href="#i-end"/></svg></div>
       <span class="badge"><svg><use href="#i-upnext"/></svg></span>
@@ -108,16 +114,17 @@
     <div class="notes-bar">
       <span id="section" class="num"></span>
       <span class="tools">
-        <button id="mic" class="icon" type="button" title="話した内容を聞き取って台本とスライドを進める（試験的な機能）" aria-label="話した内容を聞き取って台本とスライドを進める" aria-pressed="false"><svg><use href="#i-mic"/></svg><span class="dot" hidden></span></button>
-        <button id="edit" class="icon" type="button" title="台本とスライドの切れ目を編集する" aria-label="台本とスライドの切れ目を編集する" aria-pressed="false"><svg><use href="#i-pencil"/></svg></button>
-        <button id="smaller" class="icon text" type="button" title="文字を小さくする" aria-label="文字を小さくする">A−</button>
-        <button id="larger" class="icon text" type="button" title="文字を大きくする" aria-label="文字を大きくする">A＋</button>
-        <button id="reload" class="icon" type="button" title="台本を読み込み直す" aria-label="台本を読み込み直す"><svg><use href="#i-reload"/></svg></button>
+        <button id="mic" class="icon" type="button" title="話した内容を聞き取って台本とスライドを進める（試験的な機能）" aria-label="話した内容を聞き取って台本とスライドを進める" data-i18n-title="mic" data-i18n-label="micLabel" aria-pressed="false"><svg><use href="#i-mic"/></svg><span class="dot" hidden></span></button>
+        <button id="edit" class="icon" type="button" title="台本とスライドの切れ目を編集する" aria-label="台本とスライドの切れ目を編集する" data-i18n-title="edit" data-i18n-label="edit" aria-pressed="false"><svg><use href="#i-pencil"/></svg></button>
+        <button id="smaller" class="icon text" type="button" title="文字を小さくする" aria-label="文字を小さくする" data-i18n-title="smaller" data-i18n-label="smaller">A−</button>
+        <button id="larger" class="icon text" type="button" title="文字を大きくする" aria-label="文字を大きくする" data-i18n-title="larger" data-i18n-label="larger">A＋</button>
+        <button id="reload" class="icon" type="button" title="台本を読み込み直す" aria-label="台本を読み込み直す" data-i18n-title="reload" data-i18n-label="reload"><svg><use href="#i-reload"/></svg></button>
       </span>
     </div>
     <div id="notes" class="notes"></div>
   </section>
 </main>
+<script src="/app/i18n.js"></script>
 <script src="/app/follow.js"></script>
 <script src="/app/presenter.js"></script>
 </body>

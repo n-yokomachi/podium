@@ -20,10 +20,10 @@
 <main>
   <h1>podium</h1>
   <dl>
-    <dt>メガネ</dt><dd id="glasses">つないでいます</dd>
-    <dt>PC</dt><dd id="pc">つないでいます</dd>
-    <dt>マイク</dt><dd id="mic">オフ</dd>
-    <dt>タイマー</dt><dd id="timer"></dd>
+    <dt data-i18n="glasses"></dt><dd id="glasses"></dd>
+    <dt>PC</dt><dd id="pc"></dd>
+    <dt data-i18n="mic"></dt><dd id="mic"></dd>
+    <dt data-i18n="timer"></dt><dd id="timer"></dd>
   </dl>
   <pre id="text"></pre>
 </main>
@@ -32,13 +32,43 @@
 // Even Hubのパッケージでは、PCの場所とキーをtools/g2pack.mjsが埋め込む
 const at = window.PODIUM || { base: ".", key: location.search };
 const $ = (id) => document.getElementById(id);
-function show(id, text, ok) { $(id).textContent = text; $(id).className = ok ? "ok" : "ng"; }
+// 文言の言語は、PCから届く状態の言語に合わせる。届くまではWebViewの言語で決める
+const TEXT = {
+  ja: {
+    glasses: "メガネ", mic: "マイク", timer: "タイマー", left: "　残り ",
+    connecting: "つないでいます", connected: "つながっています", disconnected: "つながっていません",
+    on: "オン", off: "オフ", turningOn: "オンにしています", turningOff: "オフにしています", micFailed: "オンにできませんでした",
+    pageFailed: "画面を作れませんでした（{r}）", raw: "{r}",
+  },
+  en: {
+    glasses: "Glasses", mic: "Microphone", timer: "Timer", left: "  Left ",
+    connecting: "Connecting", connected: "Connected", disconnected: "Not connected",
+    on: "On", off: "Off", turningOn: "Turning on", turningOff: "Turning off", micFailed: "Could not turn on",
+    pageFailed: "Could not create the screen ({r})", raw: "{r}",
+  },
+};
+let lang = /^ja/i.test(navigator.language || "") ? "ja" : "en";
+const t = (key, r) => TEXT[lang][key].replace("{r}", () => r);
+const latest = {}; // 状態の欄ごとの { key, r, ok }。言語が変わったときに書き直す
+function show(id, key, ok, r) { latest[id] = { key, r, ok }; $(id).textContent = t(key, r); $(id).className = ok ? "ok" : "ng"; }
+function setLang(next) {
+  if (next !== "ja" && next !== "en" || next === lang) return;
+  lang = next;
+  applyLang();
+}
+function applyLang() {
+  document.documentElement.lang = lang;
+  document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t(el.dataset.i18n); });
+  for (const id in latest) $(id).textContent = t(latest[id].key, latest[id].r);
+}
 
 const NAME = "script", CLOCK = "timer";
+applyLang(); show("glasses", "connecting", false); show("pc", "connecting", false); show("mic", "off", false);
 // 文字の枠には右寄せの指定がないので、タイマーは最も長い表示（「00:00　残り +00:00」の179px）が収まる幅の枠を右上に作る。
 // 短いときは左に空白を入れて右端をそろえる。幅はメガネのフォントの文字の幅（px）である
 const CLOCK_BOX = 192, CLOCK_MAX = 179, SPACE = 5;
-const WIDTH = { "1": 8, "4": 13, "7": 13, ":": 4, "+": 10, " ": 5, "　": 20, "残": 20, "り": 20 };
+// 英語では「残り」を「Left」にする。「Left」は詰めを含めて35pxで、最も長い表示の「00:00  Left +00:00」もCLOCK_MAXに収まる
+const WIDTH = { "1": 8, "4": 13, "7": 13, ":": 4, "+": 10, " ": 5, "　": 20, "残": 20, "り": 20, "L": 9, "e": 10, "f": 8, "t": 8 };
 const width = (text) => [...text].reduce((n, c) => n + (WIDTH[c] || 12), 0);
 const SEND = 3200; // PCへ1度に送る音の大きさ（バイト）。16kHzの16ビットで0.1秒に当たる
 
@@ -57,11 +87,11 @@ try {
       containerID: 2, containerName: CLOCK, content: " ", isEventCapture: 0,
     }],
   });
-  if (result !== sdk.StartUpPageCreateResult.success) throw new Error("画面を作れませんでした（" + result + "）");
-  show("glasses", "つながっています", true);
+  if (result === sdk.StartUpPageCreateResult.success) show("glasses", "connected", true);
+  else { bridge = null; show("glasses", "pageFailed", false, String(result)); }
 } catch (e) {
   bridge = null;
-  show("glasses", String(e.message || e), false);
+  show("glasses", "raw", false, String(e.message || e));
 }
 
 // ---- 台本とタイマー ----
@@ -88,7 +118,7 @@ function fmt(ms) {
 function tick() {
   if (!clock) return;
   const e = clock.base + (clock.running ? Date.now() - clock.at : 0), left = clock.minutes * 60000 - e;
-  const text = fmt(e) + (clock.minutes > 0 ? "　残り " + (left < 0 ? "+" : "") + fmt(left) : "");
+  const text = fmt(e) + (clock.minutes > 0 ? t("left") + (left < 0 ? "+" : "") + fmt(left) : "");
   $("timer").textContent = text;
   want[2] = " ".repeat(Math.max(0, Math.round((CLOCK_MAX - width(text)) / SPACE))) + text;
   draw();
@@ -100,10 +130,10 @@ let micOn = false;
 async function setMic(on) {
   if (on === micOn || !bridge) return;
   micOn = on;
-  show("mic", on ? "オンにしています" : "オフにしています", false);
+  show("mic", on ? "turningOn" : "turningOff", false);
   const ok = await bridge.audioControl(on, sdk.AudioInputSource.Glasses).catch(() => false);
-  if (on && !ok) { micOn = false; return show("mic", "オンにできませんでした", false); }
-  show("mic", on ? "オン" : "オフ", on);
+  if (on && !ok) { micOn = false; return show("mic", "micFailed", false); }
+  show("mic", on ? "on" : "off", on);
 }
 let chunks = [], size = 0, sending = false;
 function flush() {
@@ -135,10 +165,11 @@ if (bridge) {
 
 // ---- PCとの接続 ----
 const source = new EventSource(at.base + "/state" + at.key);
-source.onopen = () => show("pc", "つながっています", true);
-source.onerror = () => show("pc", "つながっていません", false);
+source.onopen = () => show("pc", "connected", true);
+source.onerror = () => show("pc", "disconnected", false);
 source.onmessage = (e) => {
   const state = JSON.parse(e.data);
+  setLang(state.lang);
   $("text").textContent = want[1] = state.text;
   if (state.timer) clock = { base: state.timer.elapsed, at: Date.now(), running: state.timer.running, minutes: state.timer.minutes };
   tick();

@@ -5,6 +5,11 @@ import AVFAudio
 import Foundation
 import Speech
 
+// ターミナルに出す文言は、LC_ALLかLANGがjaで始まれば日本語、それ以外は英語にする
+let env = ProcessInfo.processInfo.environment
+let ja = ([env["LC_ALL"], env["LANG"]].compactMap { $0 }.first { !$0.isEmpty } ?? "").hasPrefix("ja")
+func say(_ jaText: String, _ enText: String) -> String { ja ? jaText : enText }
+
 func fail(_ message: String) -> Never {
     FileHandle.standardError.write(Data((message + "\n").utf8))
     exit(1)
@@ -19,16 +24,16 @@ let locale = Locale(identifier: CommandLine.arguments.count > 1 ? CommandLine.ar
 let transcriber = SpeechTranscriber(locale: locale, preset: .progressiveTranscription)
 // 認識のモデルが入っていなければ、ここでダウンロードする
 if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
-    FileHandle.standardError.write(Data("認識のモデルをダウンロードしています\n".utf8))
+    FileHandle.standardError.write(Data((say("認識のモデルをダウンロードしています", "Downloading the speech recognition model") + "\n").utf8))
     try await request.downloadAndInstall()
 }
 let analyzer = SpeechAnalyzer(modules: [transcriber])
 guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else {
-    fail("認識に使える音の形式がありません")
+    fail(say("認識に使える音の形式がありません", "No audio format is available for recognition"))
 }
 guard let source = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true),
     let converter = AVAudioConverter(from: source, to: format)
-else { fail("音の形式を変換できません") }
+else { fail(say("音の形式を変換できません", "Cannot convert the audio format")) }
 
 try await analyzer.prepareToAnalyze(in: format)
 let (stream, input) = AsyncStream<AnalyzerInput>.makeStream()

@@ -9,11 +9,26 @@ import crypto from "node:crypto";
 import { spawn, execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
+// ターミナルとHTTPのエラーの言語。環境変数LC_ALLかLANGがjaで始まれば日本語にする
+const ja = /^ja/i.test(process.env.LC_ALL || process.env.LANG || "");
+const MESSAGES = {
+  usage: ["使い方: node podium.mjs <deck.jsonのあるフォルダ> [--port 4173]", "Usage: node podium.mjs <folder with deck.json> [--port 4173]"],
+  npm: ["npm installを実行してください", "Run npm install"],
+  titleRequired: ["題名を入れてください", "Enter a title"],
+  noIndex: ["スライドのフォルダにindex.htmlがありません", "The slides folder has no index.html"],
+  noNotes: ["台本のファイルがありません", "Script file not found"],
+  presenter: ["発表者の画面", "Presenter view"],
+  audience: ["閲覧者の画面", "Audience view"],
+  g2: ["Even G2の画面", "Even G2 screen"],
+};
+// langは画面の言語（ja、en）。画面から届いたときはそれに合わせ、無いときはターミナルの言語にする
+const msg = (key, lang) => MESSAGES[key][(lang ? lang === "ja" : ja) ? 0 : 1];
+
 const args = process.argv.slice(2);
 const portAt = args.indexOf("--port");
 const port = portAt >= 0 ? Number(args.splice(portAt, 2)[1]) : 4173;
 if (args.length !== 1) {
-  console.error("使い方: node podium.mjs <deck.jsonのあるフォルダ> [--port 4173]");
+  console.error(msg("usage"));
   process.exit(1);
 }
 
@@ -50,7 +65,7 @@ function config() {
   const c = raw();
   return { ...c, slides: locate(c.slides), notes: c.notes ? locate(c.notes) : null };
 }
-// 設定の画面から届いた値を検査してdeck.jsonに書く。問題があれば、その説明を返す
+// 設定の画面から届いた値を検査してdeck.jsonに書く。問題があれば、画面の言語（body.uiLang）でその説明を返す
 function saveConfig(body) {
   const c = {
     title: String(body.title || "").trim(),
@@ -64,9 +79,9 @@ function saveConfig(body) {
     lang: raw().lang,
   };
   if (c.lang === "ja-JP") delete c.lang;
-  if (!c.title) return "題名を入れてください";
-  if (!c.slides || !fs.existsSync(path.join(locate(c.slides), "index.html"))) return "スライドのフォルダにindex.htmlがありません";
-  if (c.notes && !(fs.existsSync(locate(c.notes)) && fs.statSync(locate(c.notes)).isFile())) return "台本のファイルがありません";
+  if (!c.title) return msg("titleRequired", body.uiLang);
+  if (!c.slides || !fs.existsSync(path.join(locate(c.slides), "index.html"))) return msg("noIndex", body.uiLang);
+  if (c.notes && !(fs.existsSync(locate(c.notes)) && fs.statSync(locate(c.notes)).isFile())) return msg("noNotes", body.uiLang);
   if (!c.notes) delete c.notes;
   fs.writeFileSync(deckFile, JSON.stringify(c, null, 2) + "\n");
   return null;
@@ -146,7 +161,7 @@ process.on("exit", () => { if (hearing) hearing.kill(); });
 function serveG2(req, res, p, local) {
   if (p === "/g2/") return sendFile(res, appDir, "g2.html");
   if (p === "/g2/sdk.js") {
-    if (!fs.existsSync(sdkFile)) return send(res, 404, "text/plain; charset=utf-8", "npm installを実行してください");
+    if (!fs.existsSync(sdkFile)) return send(res, 404, "text/plain; charset=utf-8", msg("npm"));
     return send(res, 200, TYPES[".js"], fs.readFileSync(sdkFile));
   }
   if (p === "/g2/state" && req.method === "GET") return stream(req, res, g2.glasses, `data: ${g2.state}\n\n`);
@@ -182,7 +197,7 @@ function serveG2(req, res, p, local) {
   if (p === "/g2/pretext.js") {
     // メガネの文字の幅を測るライブラリ。発表者の画面が、メガネの画面に収まる行数を求めるのに使う
     const file = path.join(path.dirname(sdkFile), "../../pretext/dist/font_measure.js");
-    if (!fs.existsSync(file)) return send(res, 404, "text/plain; charset=utf-8", "npm installを実行してください");
+    if (!fs.existsSync(file)) return send(res, 404, "text/plain; charset=utf-8", msg("npm"));
     return send(res, 200, TYPES[".js"], fs.readFileSync(file));
   }
   if (p === "/g2/state" && req.method === "POST") {
@@ -286,8 +301,8 @@ http.createServer((req, res) => {
 }).listen(port, () => {
   const c = config();
   console.log(`${c.title}`);
-  console.log(`発表者の画面: http://127.0.0.1:${port}/`);
-  console.log(`閲覧者の画面: http://127.0.0.1:${port}/deck/`);
+  console.log(`${msg("presenter")}: http://127.0.0.1:${port}/`);
+  console.log(`${msg("audience")}: http://127.0.0.1:${port}/deck/`);
   const lan = Object.values(os.networkInterfaces()).flat().find((i) => i.family === "IPv4" && !i.internal);
-  if (lan) console.log(`Even G2の画面: http://${lan.address}:${port}/g2/?k=${g2Key}`);
+  if (lan) console.log(`${msg("g2")}: http://${lan.address}:${port}/g2/?k=${g2Key}`);
 });

@@ -1,5 +1,6 @@
 fetch("/config").then(function (r) { return r.json(); }).then(function (config) {
   var $ = function (id) { return document.getElementById(id); };
+  var t = window.i18n.t;
   // 保存する値は登壇ごとに分ける
   var PREFIX = "podium." + config.id + ".";
   var channel = new BroadcastChannel("podium");
@@ -72,16 +73,29 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
   $("gear").addEventListener("click", function () {
     FIELDS.forEach(function (k) { form.elements[k].value = config[k]; });
     $("theme").disabled = !themes;
-    $("theme").title = themes ? "" : "このスライドは配色の切り替えに対応していません";
+    $("theme").title = themes ? "" : t("themeUnsupported");
     form.elements.theme.value = theme || "";
+    form.elements.lang.value = window.i18n.choice();
     $("settings-error").textContent = "";
     $("check").textContent = "";
     $("settings").showModal();
   });
+  // 言語は選んだ時点でその場で切り替える。deck.jsonには書かない
+  Array.prototype.forEach.call(form.elements.lang, function (el) {
+    el.addEventListener("change", function () { window.i18n.set(el.value); });
+  });
+  window.i18n.onchange(function () {
+    document.title = config.title + " - " + t("page");
+    $("theme").title = themes ? "" : t("themeUnsupported");
+    $("check").textContent = "";
+    Array.prototype.forEach.call($("notes").querySelectorAll(".anchor"), function (a) { a.title = anchorTitle(a.parentNode.classList.contains("head")); });
+    Array.prototype.forEach.call($("marks").children, function (m) { m.title = t("markRemove"); });
+    tellGlasses();
+  });
   $("settings-cancel").addEventListener("click", function () { $("settings").close(); });
   form.addEventListener("submit", function (e) {
     e.preventDefault();
-    var body = {};
+    var body = { uiLang: window.i18n.lang() };
     FIELDS.forEach(function (k) { body[k] = form.elements[k].value; });
     // 配色は発表者の画面の中のスライドと閲覧者の画面へ知らせて、その場で切り替える。配色だけを変えたときは読み込み直さない
     if (themeChoice() !== theme) { theme = themeChoice(); channel.postMessage({ type: "theme", theme: theme }); }
@@ -256,6 +270,7 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
     } else shift = s - cur;
     renderNotes();
   }
+  function anchorTitle(head) { return t(head ? "anchorRemove" : "anchorAdd"); }
   // keepは台本を直した後の読み込みで、今のブロックの番号とスクロールの位置を保つ
   function loadNotes(keep) {
     fetch("/notes").then(function (r) { return r.ok ? r.text() : ""; }).then(function (text) {
@@ -279,7 +294,7 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
           anchor.type = "button";
           anchor.className = "anchor";
           anchor.dataset.slide = b.section + 1;
-          anchor.title = head ? "スライドの切れ目を外す" : "ここをスライドの切れ目にする";
+          anchor.title = anchorTitle(head);
           anchor.addEventListener("click", function (e) { e.stopPropagation(); toggleAnchor(i); });
           el.appendChild(anchor);
         }
@@ -354,7 +369,7 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
       var el = document.createElement("button");
       el.type = "button";
       el.className = "mark";
-      el.title = "この場所を外す";
+      el.title = t("markRemove");
       place(el, b);
       el.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
       el.addEventListener("click", function (e) {
@@ -509,7 +524,7 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
       if (next) text += "\n\n" + next;
       if (next !== line(i)) break;
     }
-    var state = { text: text, mic: listening, timer: timer.state() };
+    var state = { text: text, mic: listening, timer: timer.state(), lang: window.i18n.lang() };
     if (ping) state.ping = ping;
     state = JSON.stringify(state);
     if (state === told) return;
@@ -623,7 +638,7 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
     if (check) return;
     var was = listening;
     check = { ping: String(Date.now()), sent: performance.now(), pong: null, ms: 0, bytes: 0, text: "", error: "" };
-    showCheck([["確認しています", "何か話してください"]]);
+    showCheck([[t("checking"), t("speak")]]);
     tellGlasses(check.ping);
     var can = useMac || !!recognition;
     if (can && !was) setListening(true);
@@ -632,11 +647,11 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
       check = null;
       if (can && !was) setListening(false);
       if (useG2) {
-        rows.push(["メガネの画面", c.pong ? "つながっています（往復" + c.ms + "ミリ秒）" : "応答がありません", !!c.pong]);
-        rows.push(["メガネ", c.pong && c.pong.glasses ? "つながっています" : "つながっていません", !!(c.pong && c.pong.glasses)]);
-        rows.push(["メガネのマイク", c.bytes ? "音が届いています" : "音が届いていません", c.bytes > 0]);
+        rows.push([t("cGlassesScreen"), c.pong ? t("cOk", { ms: c.ms }) : t("cNoReply"), !!c.pong]);
+        rows.push([t("cGlasses"), c.pong && c.pong.glasses ? t("cConnected") : t("cDisconnected"), !!(c.pong && c.pong.glasses)]);
+        rows.push([t("cMic"), c.bytes ? t("cAudioOk") : t("cAudioNg"), c.bytes > 0]);
       }
-      rows.push(["音声認識", c.text ? "聞き取れました「" + c.text + "」" : c.error ? "エラーになりました（" + c.error + "）" : "聞き取れませんでした", !!c.text]);
+      rows.push([t("cRecognition"), c.text ? t("cHeard", { text: c.text }) : c.error ? t("cError", { error: c.error }) : t("cNothing"), !!c.text]);
       showCheck(rows);
     }, CHECK_MS);
   });
@@ -671,7 +686,7 @@ fetch("/config").then(function (r) { return r.json(); }).then(function (config) 
   });
 
   $("title").textContent = config.title;
-  document.title = config.title + " - 発表者の画面";
+  document.title = config.title + " - " + t("page");
   loadNotes();
   render();
 });
