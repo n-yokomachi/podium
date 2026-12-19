@@ -1,218 +1,220 @@
 # podium
 
-HTMLのスライドで登壇するための基盤。発表者の画面と閲覧者の画面を分けて同期する。スライドのHTMLと台本は登壇ごとに差し替える。
+A small platform for giving talks with HTML slides. It keeps a presenter view and an audience view in sync. The slide HTML and the talk script are swapped out for each talk.
 
-## 使い方
+The UI labels are in Japanese. This README gives the Japanese label in parentheses where you need to find a control.
+
+## Usage
 
 ```sh
-node podium.mjs decks/<名前>
+node podium.mjs decks/<name>
 ```
 
-Node.jsだけで動く。追加のパッケージはEven G2と連携するときだけ要る。
+It runs on Node.js alone. Extra packages are needed only for the Even G2 integration.
 
-1. 表示されたURL（既定は`http://127.0.0.1:4173/`）をChromeで開く。これが発表者の画面になる
-2. 「閲覧者の画面を開く」を押す。開いたウィンドウを会場のモニターへ移して全画面にする
-3. 発表者の画面にフォーカスを置いたままキーかクリックで進める
+1. Open the printed URL (`http://127.0.0.1:4173/` by default) in Chrome. This is the presenter view
+2. Press the button that opens the audience view (閲覧者の画面を開く). Move the new window to the venue monitor and make it full screen
+3. Keep focus on the presenter view and advance with keys or clicks
 
-閲覧者の画面と発表者の画面は同じブラウザの中で同期する。別のブラウザや別の端末とは同期しない。
+The audience view and the presenter view sync within the same browser. They do not sync across browsers or devices.
 
-### 発表者の画面
+### Presenter view
 
-| 表示 | 内容 |
+| Panel | Contents |
 |---|---|
-| 今のスライド | 閲覧者の画面と同じ動きをする |
-| 次のスライド | 次に出る状態を先に見せる |
-| タイマー | 経過と残り。開始のボタンか`T`キーを押すまで始まらない。スライドを進めても自動では始まらない。残り2分で黄色になり、超過すると赤になる |
-| 台本 | 今のブロックを強調し、直前のブロックを上に残す |
+| Current slide | Moves exactly like the audience view |
+| Next slide | Shows the next state in advance |
+| Timer | Elapsed and remaining time. It does not start until you press the start button or `T`. Advancing slides does not start it. It turns yellow with 2 minutes left and red when over time |
+| Script | Highlights the current block and keeps the previous block above it |
 
-右上の画面のアイコンは閲覧者の画面を開くボタンである。閲覧者の画面とつながっている間は緑になり、つながっていない間は赤い点が付く。
+The screen icon at the top right opens the audience view. It turns green while the audience view is connected and shows a red dot while it is not.
 
-| クリックする場所 | 動き |
+| Click target | Action |
 |---|---|
-| 今のスライドの左3割 | 戻る |
-| 今のスライドの残りの範囲と次のスライド | 進む |
-| スライドの下の矢印 | 戻ると進む |
-| 台本のブロック | そのブロックを今の位置にする。スライドもその節のスライドへ移る |
+| Left 30% of the current slide | Back |
+| Rest of the current slide, and the next slide | Forward |
+| Arrows below the slides | Back and forward |
+| A script block | Makes that block current. The slide moves to the slide for that section |
 
-| キー | 動き |
+| Key | Action |
 |---|---|
-| `→` `Space` `Enter` `PageDown` | 進む |
-| `←` `Backspace` `PageUp` | 戻る |
-| `Home` `End` | 最初と最後へ移る |
-| `↑` `↓` | 台本のブロックを1つ動かす。スライドの切れ目をまたぐとスライドも移る |
-| `T` | タイマーの開始と一時停止 |
+| `→` `Space` `Enter` `PageDown` | Forward |
+| `←` `Backspace` `PageUp` | Back |
+| `Home` `End` | First and last |
+| `↑` `↓` | Move one script block. Crossing a slide break also moves the slide |
+| `T` | Start and pause the timer |
 
-タイマーは止まっている間だけ0に戻せる。タイマーは発表者の画面を開くたびに0から止まった状態で始まり、画面を閉じている間は進まない。台本の文字の大きさはブラウザに保存するので、画面を読み込み直しても変わらない。発表者の画面を読み込み直すと、開いている閲覧者の画面の位置を引き継ぐ。
+The timer can be reset to 0 only while it is paused. It starts at 0, paused, every time you open the presenter view, and it does not run while the view is closed. The script font size is saved in the browser, so it survives a reload. Reloading the presenter view picks up the position of an open audience view.
 
-## 登壇の設定
+## Talk settings
 
-登壇ごとに`decks/`の下へフォルダを作り、`deck.json`を入れる。`decks/`の下のフォルダは、登壇が完成するまでgitで管理しない。起動した後は、発表者の画面の右上の設定のボタンからこれらの項目を変えられる。保存すると`deck.json`に書き、発表者の画面と閲覧者の画面を読み込み直す。スライドのフォルダに`index.html`が無いときと、台本のファイルが無いときは保存しない。
+Create a folder under `decks/` for each talk and put a `deck.json` in it. Folders under `decks/` are not tracked in git until the talk is finished. After startup you can change these settings from the settings button at the top right of the presenter view. Saving writes `deck.json` and reloads both views. It does not save if the slide folder has no `index.html` or the script file does not exist.
 
 ```json
 {
-  "title": "登壇の題名",
+  "title": "Talk title",
   "minutes": 20,
   "slides": "build",
   "notes": "~/path/to/talk-script.md"
 }
 ```
 
-| 項目 | 内容 |
+| Key | Meaning |
 |---|---|
-| `title` | 発表者の画面に出す題名 |
-| `minutes` | 持ち時間（分）。0か省略で残り時間を出さない |
-| `slides` | スライドのフォルダ。`index.html`が入っている |
-| `notes` | 台本のMarkdown。省略できる |
-| `advance` | 聞き取りで台本を送るタイミング。`early`は言い終わる少し前、`done`は言い終わった後。省略すると`early` |
-| `voice` | 聞き取りに使うマイク。`pc`はこのPCのマイク、`g2`はEven G2のマイク。省略すると`pc` |
-| `engine` | 音声認識。`chrome`はChromeのWeb Speech API、`mac`はmacOSの音声認識。省略すると`chrome` |
-| `lang` | 聞き取る言語。`en-US`のように書く。省略すると`ja-JP` |
+| `title` | Title shown in the presenter view |
+| `minutes` | Time slot in minutes. 0 or omitted hides the remaining time |
+| `slides` | Slide folder containing `index.html` |
+| `notes` | Talk script in Markdown. Optional |
+| `advance` | When speech following advances the script. `early` moves shortly before you finish a block, `done` after you finish it. Defaults to `early` |
+| `voice` | Microphone for speech following. `pc` is this computer's microphone, `g2` is the Even G2 microphone. Defaults to `pc` |
+| `engine` | Speech recognizer. `chrome` is Chrome's Web Speech API, `mac` is macOS speech recognition. Defaults to `chrome` |
+| `lang` | Language to recognize, such as `en-US`. Defaults to `ja-JP` |
 
-`slides`と`notes`は`deck.json`のあるフォルダから見た相対の場所か、絶対の場所か、`~/`で始まる場所で書く。リポジトリの外のファイルも指定できる。
+`slides` and `notes` can be relative to the folder that holds `deck.json`, absolute, or start with `~/`. Files outside the repository are allowed.
 
-設定の「スライドの配色」でスライドをダークとライトに切り替えられる。選べるのはスライドが配色の切り替えに対応しているときだけである。対応していないときは選べない表示になる。保存すると発表者の画面の中のスライドと閲覧者の画面がその場で切り替わる。配色は`deck.json`には書かずにスライドがブラウザに保存するので読み込み直しても残る。配色だけを変えたときは画面を読み込み直さない。
+The slide color scheme setting (スライドの配色) switches the slides between dark and light. It is available only when the slides support switching; otherwise it is shown as disabled. Saving switches the slides in the presenter view and the audience view immediately. The scheme is not written to `deck.json`; the slides save it in the browser, so it survives a reload. Changing only the scheme does not reload the views.
 
-### 台本
+### Script
 
-`---`だけの行がスライドの切れ目になる。切れ目で分けた節は、1番目が1番目のスライドに対応し、以降も順に対応する。台本は要求のたびに読むので、直した後は読み込み直すボタンを押せば反映される。
+A line containing only `---` is a slide break. The first section maps to the first slide, the second to the second, and so on. The script is read on every request, so after editing it you only need to press the reload button.
 
-節の中は空行で分けた段落がブロックになる。70文字を超える段落は文で分ける。発表者の画面は今のブロックを強調し、直前のブロックをその上に残す。スライドの切れ目は線とスライドの番号で示す。
+Within a section, paragraphs separated by blank lines become blocks. Paragraphs longer than 70 characters are split at sentence boundaries. The presenter view highlights the current block and keeps the previous block above it. Slide breaks are shown as a line with the slide number.
 
-台本の位置を`↑` `↓`かブロックのクリックで変えると、スライドもその節に対応するスライドへ移る。節がスライドより多いときは、最後のスライドより先の節では台本だけが動く。
+Moving the script position with `↑` `↓` or by clicking a block also moves the slide to the matching slide. If there are more sections than slides, sections past the last slide move only the script.
 
-#### 台本とスライドの切れ目を画面で直す
+#### Editing the script and slide breaks on screen
 
-台本の右上の鉛筆のボタンで編集に入る。編集の間は次の操作ができる。変更はその場で台本のファイルに書く。
+The pencil button at the top right of the script enters edit mode. These operations are available while editing. Changes are written to the script file immediately.
 
-| 操作 | 動き |
+| Operation | Effect |
 |---|---|
-| ブロックの間の「＋」をクリック | そこにスライドの切れ目（`---`の行）を入れる |
-| 切れ目の線をクリック | その切れ目を外す |
-| ブロックの文をクリック | 文を直す。フォーカスを外すと保存する |
-| 今のスライドの上をドラッグ | 今のブロックを話している間に強調する場所を加える。1つのブロックに複数加えられる |
-| 強調する場所の箱をクリック | その場所を外す |
+| Click the "＋" between blocks | Inserts a slide break (a `---` line) there |
+| Click a break line | Removes that break |
+| Click the text of a block | Edits the text. Saved when focus leaves |
+| Drag on the current slide | Adds an area to highlight while the current block is spoken. A block can have several |
+| Click a highlight box | Removes that area |
 
-切れ目を入れたり外したりすると、今のブロックの節に対応するスライドへ移る。編集に入ると聞き取りは止まる。
+Adding or removing a break moves to the slide that matches the current block's section. Entering edit mode stops speech following.
 
-強調する場所を決めたブロックには、台本の左に点が付く。発表の間はそのブロックを話している間だけ、スライドの強調する場所を細い白い線で囲み、線の外側を光でにじませる。場所は登壇のフォルダの`highlights.json`に書く。キーは台本の先頭から数えたブロックの番号（1始まり）で、値はスライドの幅と高さに対する割合の`[左, 上, 幅, 高さ]`の並びである。発表者の画面で文を直してブロックの数が変わったときは、後ろのブロックの番号を自動でずらす。台本のファイルを直接直してブロックを増減したときは番号がずれるので、画面で決め直す。
+Blocks with highlight areas get a dot to the left of the script. During the talk, while that block is being spoken, each area on the slide is outlined with a thin white line and a soft glow outside it. Areas are stored in `highlights.json` in the talk folder. Keys are block numbers counted from the start of the script (1-based), and values are lists of `[left, top, width, height]` as fractions of the slide width and height. When an edit in the presenter view changes the number of blocks, later block numbers shift automatically. If you add or remove blocks by editing the script file directly, the numbers drift and you need to set the areas again on screen.
 
-#### 話した内容に合わせて台本とスライドを進める
+#### Advancing the script and slides from speech
 
-話した内容を聞き取って自動で進める。試験的な機能である。台本の右上のマイクのボタンで聞き取りを始めると、台本のブロックが進み、台本が切れ目を越えたときにスライドも進む。
+podium can listen to what you say and advance automatically. This feature is experimental. Start listening with the microphone button at the top right of the script. Script blocks advance as you speak, and the slide advances when the script crosses a break.
 
-- 既定では、今のブロックを言い終わりそうになった時点で次のブロックへ進む。残りがブロックの長さの25%（5〜12文字の範囲）になった時点である
-- 設定の「聞き取りで台本を送るタイミング」を「言い終わった後」にすると、ブロックの残りが2文字以下になった時点で進む
-- スライドは、切れ目の直前のブロックを言い終わりそうになった時点で進む
-- 戻る方向には動かない。一度に進むのは4ブロック先までである
-- 今のブロックと次のブロックの中は、聞き取った文の末尾14文字の一致で進む。次のブロックより先へは、末尾24文字が70%以上一致して、続けて届いた2回の結果が同じ所を指したときだけ進む。台本に何度も出る言い回しを1つ言っただけでは先へ進まない
-- 6文字より短いブロックは照合できないので、次のブロックを話した時点でまとめて進む
-- 手でブロックを動かすと、照合の位置もそのブロックに移る
-- 聞き取っている間は、話し終えた所までの文字の色が変わる
-- 音声認識は設定で選ぶ。「Chrome」はChromeのWeb Speech APIで聞き取る。Chromeは音声を認識のためにGoogleのサーバーへ送るのでネットワークが要る
-- 「macOS」はmacOSの音声認識（SpeechAnalyzer）でPCの中だけで聞き取る。macOS 26以降とXcodeのコマンドラインツールが要る。最初に聞き取りを始めたときに`tools/hear.swift`をビルドし、認識のモデルが無ければダウンロードする
-- 聞き取りに使うマイクは設定で選ぶ。PCのマイクのほかに、Even G2のマイクを使える
-- 聞き取った文の末尾が台本の先のどこに当たるかを2文字の並びの一致で探す。調整する数値は`app/follow.js`の先頭にある
+- By default it moves to the next block when you are about to finish the current one: when the remaining part is 25% of the block length, clamped to 5–12 characters
+- If you set the advance timing setting (聞き取りで台本を送るタイミング) to after finishing (言い終わった後), it moves when 2 characters or fewer remain
+- The slide advances when you are about to finish the block just before a break
+- It never moves backward, and it moves at most 4 blocks ahead at once
+- Within the current and next block, it advances when the last 14 characters of the recognized text match. To jump further than the next block, the last 24 characters must match at least 70%, and two consecutive results must point to the same place. Saying a phrase that appears many times in the script does not jump ahead
+- Blocks shorter than 6 characters cannot be matched, so they are skipped together when you start speaking the following block
+- Moving blocks by hand moves the matching position to that block too
+- While listening, the text you have already spoken changes color
+- The speech recognizer is chosen in settings. Chrome uses Chrome's Web Speech API. Chrome sends audio to Google's servers for recognition, so it needs a network connection
+- macOS uses macOS speech recognition (SpeechAnalyzer) and stays on the computer. It needs macOS 26 or later and the Xcode command line tools. The first time you start listening it builds `tools/hear.swift` and downloads the recognition model if it is missing
+- The microphone is chosen in settings. Besides the computer's microphone, you can use the Even G2 microphone
+- It finds where the end of the recognized text falls in the upcoming script by matching character bigrams. The tuning values are at the top of `app/follow.js`
 
-#### Even G2で台本を見ながら進める
+#### Following the script on Even G2
 
-設定の「聞き取りに使うマイク」を「Even G2」にすると、スマートグラスのEven G2に台本を出してメガネのマイクの音で聞き取る。PCから離れていてもメガネに出ている台本を話せば台本とスライドが進む。試験的な機能である。
+If you set the microphone setting (聞き取りに使うマイク) to Even G2, the script is shown on the Even G2 smart glasses and their microphone is used for listening. You can step away from the computer and the script and slides still advance as you read from the glasses. This feature is experimental.
 
 ```
-Even G2 ──Bluetooth── Even App（スマートフォン） ──Wi-Fi── podium（PC） ── Chrome
+Even G2 ──Bluetooth── Even App (smartphone) ──Wi-Fi── podium (computer) ── Chrome
 ```
 
-メガネの画面はEven Appの中のWebViewで動くページでpodiumのサーバーが配る。このページがPCから届いた台本をメガネに出し、メガネのマイクの音をPCへ送る。PCでは発表者の画面がその音をChromeの音声認識に渡すので、進み方はPCのマイクのときと同じである。
+The glasses UI is a page served by the podium server and running in a WebView inside the Even App. The page shows the script sent from the computer on the glasses and sends the glasses' microphone audio back. On the computer, the presenter view passes that audio to Chrome's speech recognition, so following works the same as with the computer's microphone.
 
-準備は次の順で行う。
+Setup:
 
-1. podiumのフォルダで`npm install`を実行する。Even Hub SDK（`@evenrealities/even_hub_sdk`）と、メガネの文字の幅を測るライブラリ（`@evenrealities/pretext`）が入る
-2. PCとスマートフォンを同じネットワークにつなぐ。端末同士の通信を止めているWi-Fiでは使えないので、その場合はスマートフォンのテザリングにPCをつなぐ
-3. `node podium.mjs decks/<名前>`で起動し、設定の「聞き取りに使うマイク」を「Even G2」にする
-4. 起動したときに表示される「Even G2の画面」のURLをQRコードにする。`npx @evenrealities/evenhub-cli qr --url "<URL>"`で作れる
-5. Even AppでQRコードを読み取る。メガネに台本が出て、発表者の画面のマイクのボタンの点が緑になる
-6. 発表者の画面のマイクのボタンを押すと、メガネのマイクがオンになって聞き取りが始まる
+1. Run `npm install` in the podium folder. This installs the Even Hub SDK (`@evenrealities/even_hub_sdk`) and the library that measures text width on the glasses (`@evenrealities/pretext`)
+2. Connect the computer and the smartphone to the same network. Wi-Fi networks that block device-to-device traffic will not work; in that case connect the computer to the smartphone's tethering
+3. Start with `node podium.mjs decks/<name>` and set the microphone setting to Even G2
+4. Turn the Even G2 page URL printed at startup into a QR code. `npx @evenrealities/evenhub-cli qr --url "<URL>"` does this
+5. Scan the QR code in the Even App. The script appears on the glasses and the dot on the presenter view's microphone button turns green
+6. Press the microphone button in the presenter view. The glasses' microphone turns on and listening starts
 
-- 設定の「接続を確認する」を押すと、6秒だけ聞き取りをオンにして接続を確認する。メガネの画面との往復、メガネとの接続、メガネのマイクの音、音声認識の結果を表示する。確認の間に話した内容では台本は動かない。「聞き取りに使うマイク」が「このPC」のときは音声認識だけを確認する
-- メガネの右上に発表者の画面と同じタイマーを出す。秒はメガネの画面が数える。PCはタイマーを操作したときと動いている間の1分ごとに経過の時間を送って合わせる
-- メガネには直前のブロックと今のブロックと次のブロックを上から順に出す。今のブロックの頭には「■」の印が付く。先のブロックは画面に収まる分だけ出す。スクロールのバーが出ないように、収まらない文は途中で切る。行数は`app/presenter.js`の`G2_LINES`で変える
-- メガネのつるをスクロールすると、メガネに出すブロックだけが前後に動く。見ているブロックの頭には「□」の印が付く。台本の位置とスライドは動かない。タップするか、話が次のブロックへ進むと今のブロックへ戻る
-- メガネのつるをダブルタップすると、メガネの画面を終了するかの確認が出る
-- URLに付くキーは最初に起動したときに作って`.g2key`に保存する。キーを変えるときはこのファイルを消して起動し直す
-- 同じネットワークの端末からの要求は`/g2/`の下だけを受け付ける。受け付けるのはこのキーが付いた要求に限る。「聞き取りに使うマイク」が「このPC」の間はPCの外からの要求をすべて断る
-- キーを知っている端末は台本を読める。暗号化しないHTTPで通信するので、信頼できないネットワークでは使わない
+- The connection check button (接続を確認する) in settings turns listening on for 6 seconds. It shows the round trip to the glasses page, the connection to the glasses, the glasses' microphone audio, and the recognition result. What you say during the check does not move the script. When the microphone setting is this computer (このPC), it checks only the speech recognizer
+- The glasses show the same timer as the presenter view at the top right. The glasses count the seconds. The computer sends the elapsed time whenever you operate the timer and every minute while it runs
+- The glasses show the previous block, the current block, and the following blocks from top to bottom. The current block starts with "■". Following blocks are shown as far as they fit. Text that does not fit is cut off so that no scroll bar appears. The number of lines is `G2_LINES` in `app/presenter.js`
+- Scrolling on the temple moves only the blocks shown on the glasses. The block you are viewing starts with "□". The script position and the slide do not move. Tapping, or the talk moving on to the next block, returns to the current block
+- Double-tapping the temple asks whether to exit the glasses page
+- The key in the URL is created on first startup and saved in `.g2key`. To change the key, delete this file and restart
+- Requests from other devices on the network are accepted only under `/g2/` and only with this key. While the microphone setting is this computer, all requests from outside the computer are refused
+- Any device that knows the key can read the script. Traffic is unencrypted HTTP, so do not use this on untrusted networks
 
-##### QRコードを読み取らずに開けるようにする
+##### Opening it without scanning a QR code
 
-メガネの画面をEven Hubのパッケージにして自分のアカウントに入れると、Even Appの一覧から開ける。パッケージの中のページは別の場所からPCにつなぐので、PCにHTTPSの決まったホスト名が要る。Tailscaleを使う場合は次の順で行う。
+If you package the glasses page for Even Hub and install it on your account, you can open it from the list in the Even App. The packaged page connects to the computer from elsewhere, so the computer needs a fixed HTTPS hostname. With Tailscale:
 
-1. PCとスマートフォンにTailscaleを入れる。tailnetの設定でHTTPSの証明書を有効にする
-2. `tailscale serve --bg --https=8443 http://127.0.0.1:4173`でpodiumをtailnetに出す
-3. `node tools/g2pack.mjs --host https://<PCのホスト名>:8443 --id <パッケージのID>`を実行する。`g2pack/`にパッケージの中身ができる
-4. `npx @evenrealities/evenhub-cli pack g2pack/app.json g2pack/app -o podium.ehpk`でパッケージにする
-5. `npx @evenrealities/evenhub-cli login`でログインして`create`でアプリを作る。`promote <バージョン> --to beta`と`testers add <メールアドレス>`で自分に配る
+1. Install Tailscale on the computer and the smartphone. Enable HTTPS certificates in the tailnet settings
+2. Expose podium on the tailnet with `tailscale serve --bg --https=8443 http://127.0.0.1:4173`
+3. Run `node tools/g2pack.mjs --host https://<computer hostname>:8443 --id <package id>`. The package contents are written to `g2pack/`
+4. Package it with `npx @evenrealities/evenhub-cli pack g2pack/app.json g2pack/app -o podium.ehpk`
+5. Log in with `npx @evenrealities/evenhub-cli login` and create the app with `create`. Distribute it to yourself with `promote <version> --to beta` and `testers add <email>`
 
-- 2回目からは`tools/start-g2.sh decks/<名前>`で起動する。Tailscaleをつないでpodiumをtailnetに出してからサーバーを起動する。サーバーが動いている間はmacOSの`caffeinate`でMacの画面と本体をスリープさせない
-- パッケージにはPCのホスト名とキーが入る。`g2pack/`と`.ehpk`はgitで管理しない
-- `app/g2.html`を直したときは`--version`を上げて3からやり直して`upload`する
-- この経路ではPCとスマートフォンが同じWi-Fiにいなくてもつながる。どちらもインターネットにつながっている必要がある
-- PCのプロキシが中継した要求（`X-Forwarded-For`が付いた要求）はPCの外からの要求として扱うので、tailnetからも`/g2/`の下だけをキーつきで受け付ける
+- From then on, start with `tools/start-g2.sh decks/<name>`. It connects Tailscale, exposes podium on the tailnet, and starts the server. While the server runs, macOS `caffeinate` keeps the display and the Mac from sleeping
+- The package contains the computer's hostname and the key. `g2pack/` and `.ehpk` files are not tracked in git
+- After changing `app/g2.html`, bump `--version`, redo from step 3, and `upload`
+- On this route the computer and the smartphone do not need to be on the same Wi-Fi. Both need internet access
+- Requests relayed by a proxy on the computer (requests with `X-Forwarded-For`) are treated as coming from outside, so requests from the tailnet are also accepted only under `/g2/` with the key
 
-### スライド
+### Slides
 
-スライドは`index.html`を入口にしたHTMLであれば何でもよい。サーバーがHTMLを配るときに同期用のスクリプト（`app/deck.js`）を差し込むので、スライドの側に読み込みの記述は要らない。
+Any HTML with an `index.html` entry point works as slides. The server injects the sync script (`app/deck.js`) when it serves the HTML, so the slides do not need to load it.
 
-スライドが`window.podiumDeck`を用意していると、アニメーションつきで同期する。
+If the slides provide `window.podiumDeck`, they sync with animation.
 
 ```js
 window.podiumDeck = {
-  count: 25,                    // 段階の数
-  index: function () {},        // 今の位置（0始まり）を返す
-  go: function (n, animate) {}, // n番目へ移る
-  onchange: null,               // 位置が変わったら呼ぶ。app/deck.jsが設定する
-  onnotes: function (m) {},     // 台本の位置が変わったら呼ばれる。省略できる
-  themes: ['dark', 'light'],    // 対応している配色。省略できる
-  theme: function (name) {},    // 配色を切り替える。引数なしで今の配色を返す。themesを書いたときは必ず用意する
+  count: 25,                    // number of steps
+  index: function () {},        // returns the current position (0-based)
+  go: function (n, animate) {}, // moves to step n
+  onchange: null,               // call when the position changes. Set by app/deck.js
+  onnotes: function (m) {},     // called when the script position changes. Optional
+  themes: ['dark', 'light'],    // supported color schemes. Optional
+  theme: function (name) {},    // switches the scheme; returns the current one when called without arguments. Required if themes is set
 };
 ```
 
-`themes`を用意すると発表者の画面の設定で配色を選べるようになる。選んだ配色は`theme(name)`で発表者の画面の中のスライドと閲覧者の画面の両方に渡る。
+With `themes`, the color scheme can be chosen in the presenter view settings. The chosen scheme is passed via `theme(name)` to both the slides in the presenter view and the audience view.
 
-`onnotes`を用意すると、台本に合わせて動くスライドを作れる。`m`には次の値が入る。次のスライドの表示には届かない。
+With `onnotes`, you can build slides that react to the script. `m` contains the following values. It is not delivered to the next-slide preview.
 
-| 値 | 内容 |
+| Value | Meaning |
 |---|---|
-| `part` | 今のブロックが節の中で何番目か（0始まり） |
-| `boxes` | 今のブロックで強調する場所。スライドの幅と高さに対する割合の`[左, 上, 幅, 高さ]`の並び |
-| `marked` | 今の節に強調する場所を決めたブロックがあるか |
-| `started` | タイマーを一度でも動かしたか。タイマーを0に戻すと`false`に戻る |
-| `text` | 今のブロックの文 |
-| `said` | 今のブロックの話し終えた文字数。聞き取りがオフの間は0 |
-| `prev` `next` | 直前と次のブロックの文 |
+| `part` | Index of the current block within its section (0-based) |
+| `boxes` | Highlight areas for the current block, as `[left, top, width, height]` fractions of the slide width and height |
+| `marked` | Whether any block in the current section has highlight areas |
+| `started` | Whether the timer has ever run. Goes back to `false` when the timer is reset to 0 |
+| `text` | Text of the current block |
+| `said` | Number of characters of the current block already spoken. 0 while listening is off |
+| `prev` `next` | Text of the previous and next block |
 
-用意していないスライドは`#番号`（1始まり）のハッシュで動かす。この場合は段階の数が分からないので、発表者の画面にスライドの総数が出ない。
+Slides without it are driven by a `#number` hash (1-based). In that case the number of steps is unknown, so the presenter view does not show the slide count.
 
-## PDFからスライドを作る
+## Building slides from a PDF
 
-`tools/pdf2deck`は、CanvaからエクスポートしたPDFをカメラが移動するスライドのHTMLにする。スライドは1枚の大きなキャンバスに並び、カメラが移動と回転と拡大縮小をして映す。popplerの`pdftocairo`と`pdftoppm`が要る。
+`tools/pdf2deck` turns a PDF exported from Canva into HTML slides with a moving camera. The slides sit on one large canvas, and the camera pans, rotates, and zooms to show them. It needs poppler's `pdftocairo` and `pdftoppm`.
 
 ```sh
-python3 tools/pdf2deck/build.py <PDF> decks/<名前>/build --timeline 2,3,4 --layout decks/<名前>/layout.json
+python3 tools/pdf2deck/build.py <PDF> decks/<name>/build --timeline 2,3,4 --layout decks/<name>/layout.json
 ```
 
-| 引数 | 内容 |
+| Option | Meaning |
 |---|---|
-| `--layout` | 配置と動きの設定のJSON。省略するとスライドを左から右へ並べる |
-| `--timeline` | 登壇の履歴のページ。横幅いっぱいの時間軸に組み直す。無ければ省略する |
-| `--chapters` | 章の最初のページ番号。章をまたぐ移動ではキャンバス全体が見えるまでカメラが引く。省略すると全体を1つの章にする |
-| `--title` | HTMLの題名。省略するとPDFのファイル名を使う |
-| `--insert` | `ページ番号:フォルダ`の形で書く。HTMLで書いたページをそのPDFのページの後ろに差し込む。繰り返し指定できる |
-| `--replace` | `ページ番号:フォルダ`の形で書く。そのPDFのページをHTMLで書いたページに置き換える。`page.js`の`pdf`に同じページ番号を書くと、`layout.json`の配置をそのページ番号のまま使える |
+| `--layout` | JSON with placement and motion settings. Without it, slides are laid out left to right |
+| `--timeline` | Pages of a talk history. They are rebuilt into a full-width timeline. Omit if there are none |
+| `--chapters` | First page numbers of chapters. When moving across chapters, the camera pulls back until the whole canvas is visible. Without it, the whole deck is one chapter |
+| `--title` | HTML title. Defaults to the PDF file name |
+| `--insert` | `page:folder`. Inserts an HTML page after that PDF page. Can be repeated |
+| `--replace` | `page:folder`. Replaces that PDF page with an HTML page. If `pdf` in `page.js` has the same page number, the `layout.json` settings for that page number apply as is |
 
-前のページと要素の多くが同じページは、同じ枠の中で要素が増える続きのページになる。前に出たページと同じ内容のページは枠を作らず、元の枠へ戻る移動になる。
+A page that shares most of its elements with the previous page becomes a continuation in the same frame, with elements being added. A page with the same content as an earlier page gets no frame of its own; the camera returns to the original frame.
 
-### 配置と動きの設定
+### Placement and motion settings
 
-スライドの位置と大きさと向きで、スライド同士の関係を表す。配置を決めるときの考え方と過去の失敗は`docs/slide-layout-guide.md`にある。設定に無いスライドは、設定したスライドの下に左から右へ並ぶ。
+The position, size, and rotation of slides express how they relate to each other. The thinking behind placement and past mistakes are in `docs/slide-layout-guide.md` (Japanese). Slides not in the settings are laid out left to right below the configured ones.
 
 ```json
 {
@@ -238,60 +240,59 @@ python3 tools/pdf2deck/build.py <PDF> decks/<名前>/build --timeline 2,3,4 --la
 }
 ```
 
-| 項目 | 内容 |
+| Key | Meaning |
 |---|---|
-| `frames` | キーはPDFのページ番号。登壇の履歴の枠は最初のページ番号に`b`を付ける。`x`と`y`は枠の中心、`s`は大きさ、`a`は向き（度）。1枚のスライドは1440×810である。`in`を書くと、そのページの枠の中の座標（左上が0,0）と、その枠に対する大きさと向きになる。`fade`を書いた枠はカメラが寄るまで見えない。`pan`を書いた枠へ先へ進んで入るときは、今の大きさのまま横へ動いて枠の中心を画面の中央に合わせてから、止まらずに奥へ寄る |
-| `stack` | 最初と最後のページ番号の組。その範囲を1つの枠にまとめる。上の進み具合の表示を残して下の内容だけを入れ替える。新しい段へ進むと、前の段の点から今の段の点まで線が伸びる。今いる段の丸は表示している間脈打つ。進み具合の点を持たないページの間は、直前のページの上の表示をそのまま残す |
-| `whole` | スライドの枠を作らずに、キャンバス全体を見せてその上に重ねるページ |
-| `lines` | 線で結ぶページの組。線はカメラが引いている間だけ見える |
-| `same` | キーのページを値のページと同じ内容として扱う。枠を作らず値のページの枠へ戻る。内容が少しだけ違うページに使う |
-| `focus` | キーのページに着いたときに、箱を順に1つずつ示す。箱の外を暗くして輪郭を出す。箱はスライドの中の`[x, y, 幅, 高さ]`で書く。5つ目に輪郭の色を書ける。`[ダークの色, ライトの色]`の組でも書ける |
-| `reveal` | キーのページの要素を段階を付けて出す。段は順に並べた配列で書く。`"red"`は赤い枠で、線を描いて出す。`"arrow"`は赤い矢印で、枠の側から線が伸びる。`[x, y, 幅, 高さ]`は中心がその範囲にある要素で、フェードで出す。`{"box": 範囲, "gap": 秒}`と書くと次の段までの間隔を変えられる。`{"box": 範囲, "how": "type"}`は文字を1つずつ打って出す。`{"box": 範囲, "red": true}`と書くと範囲の中の赤い枠も一緒に出す。範囲が重なるときは小さい範囲が先に要素を取る。先へ進んだときだけ段階が付き、戻ったときと動きなしで開いたときは全部が出る。複数のページをまとめた枠の最初のページには使えない |
-| `ghosts` | `dst`のページへ進むときに、`src`のページの箱が`dst`のページの箱へ移る。`pairs`は元の箱と行き先の箱の組である |
-| `flow` | キーのページを表示している間、図の矢印の上を点が流れ続ける。矢印は線の両端の位置（`from`と`to`）で指定し、点は`from`から`to`へ流れる。`dur`は1周の秒数、`at`は1周のうち点が流れる区間（0から1）である。`at`をずらすと複数の矢印を順に流せる |
-| `dots` | キーのページを表示している間、範囲の中の点（「・・・」など）が左から順に明滅する |
-| `breathe` | キーのページを表示している間、範囲と同じ大きさの枠がゆっくり明滅する。赤い枠は書かなくても明滅する |
-| `cursor` | キーのページに、点滅する端末のカーソルを`[x, y, 幅, 高さ]`の位置に加える |
-| `finale` | 最後のページの番号。そのページへ進むときに、カメラがキャンバス全体まで引いてから寄る |
-| `profile` | 登壇の履歴と分けた自己紹介のページの組み方。`split`に高さを2つ書くと、1つ目より上を見出し、2つの間を左の列、2つ目より下を右の列にして画面の幅を使う |
+| `frames` | Keyed by PDF page number. Talk history frames use the first page number plus `b`. `x` and `y` are the frame center, `s` the scale, `a` the rotation in degrees. One slide is 1440×810. With `in`, coordinates are inside that page's frame (top left is 0,0), and scale and rotation are relative to it. Frames with `fade` stay hidden until the camera zooms in. When moving forward into a frame with `pan`, the camera first slides sideways at the current scale to center the frame, then zooms in without stopping |
+| `stack` | Pairs of first and last page numbers. The range becomes one frame. The progress indicator at the top stays and only the content below is swapped. Moving to a new step draws a line from the previous step's dot to the current one, and the current step's circle pulses while shown. Pages without progress dots keep the indicator of the page before them |
+| `whole` | Pages that get no frame; the whole canvas is shown and the page is laid over it |
+| `lines` | Pairs of pages joined by a line. Lines are visible only while the camera is zoomed out |
+| `same` | Treats the key page as the same content as the value page. No frame is made and the camera returns to the value page's frame. Use it for pages that differ only slightly |
+| `focus` | On arriving at the key page, shows boxes one at a time. Outside the box is dimmed and the box is outlined. Boxes are `[x, y, width, height]` in slide coordinates. An optional fifth item sets the outline color, either one color or a `[dark, light]` pair |
+| `reveal` | Reveals elements of the key page in steps, given as an ordered array. `"red"` draws in the red boxes. `"arrow"` draws red arrows growing from the box side. `[x, y, width, height]` fades in elements whose centers fall in that range. `{"box": range, "gap": seconds}` changes the delay before the next step. `{"box": range, "how": "type"}` types the text one character at a time. `{"box": range, "red": true}` also reveals red boxes in the range. When ranges overlap, the smaller range claims elements first. Steps apply only when moving forward; going back or opening without animation shows everything. Cannot be used on the first page of a multi-page frame |
+| `ghosts` | When moving to the `dst` page, boxes from the `src` page move to boxes on the `dst` page. `pairs` lists source and destination box pairs |
+| `flow` | While the key page is shown, dots keep flowing along arrows in a diagram. Each arrow is given by its endpoints (`from` and `to`), and dots flow from `from` to `to`. `dur` is the seconds per cycle and `at` is the part of the cycle (0 to 1) when the dot moves. Offsetting `at` makes several arrows flow in turn |
+| `dots` | While the key page is shown, dots in the range (such as "・・・") blink from left to right |
+| `breathe` | While the key page is shown, a frame the size of the range slowly pulses. Red boxes pulse without being listed |
+| `cursor` | Adds a blinking terminal cursor at `[x, y, width, height]` on the key page |
+| `finale` | Number of the last page. When moving to it, the camera pulls back to the whole canvas before zooming in |
+| `profile` | Layout of an about-me page separate from the talk history. Two heights in `split` make the part above the first a heading, the part between them the left column, and the part below the second the right column, using the full screen width |
 
-同じ枠の中でページが替わるときは、新しいページを背景ごと1枚の層として前のページの上にフェードで重ねる。要素を飛ばす、弾ませる、拡大しながら出す、画面を揺らす動きは使っていない。進み具合や状態を表す動き（線が伸びる、今いる段の丸が脈打つ、カーソルが点滅する、矢印の上を点が流れる）は使っている。
+When the page changes within the same frame, the new page fades in as a single layer, background included, over the previous page. Elements do not fly in, bounce, scale in, or shake the screen. Motion that shows progress or state is used: lines growing, the current step's circle pulsing, a cursor blinking, dots flowing along arrows.
 
-### 配色
+### Color schemes
 
-作ったスライドはダークとライトを切り替えられる。仕組みは`tools/pdf2deck/theme.js`にまとめてある。ダークはPDFの色のままである。ライトはSVGの属性の色（`fill`、`stroke`、`stop-color`）をCSSで上書きする。文字、図形、吹き出しなどの塗り、線の役割ごとにライトの色を決めた表がこのファイルの先頭にある。表に無い色と写真やイラストなどの画像は変えない。透明な背景に明るい線と文字で描いた大きな図の画像はライトのときだけ明るさを反転する。対象はスライドの4割以上の大きさで不透明な部分が3割未満の画像である。
+Generated slides can switch between dark and light. The logic lives in `tools/pdf2deck/theme.js`. Dark uses the PDF colors as is. Light overrides SVG color attributes (`fill`, `stroke`, `stop-color`) with CSS. A table at the top of that file maps each role (text, shapes, callout fills, lines) to its light color. Colors not in the table and raster images such as photos and illustrations are left unchanged. Large diagram images drawn with light lines and text on a transparent background are color-inverted only in light mode. These are images covering at least 40% of the slide with less than 30% opaque pixels.
 
-選んだ配色はブラウザの`localStorage`に保存する。読めないときはダークになる。`podiumDeck.themes`は`['dark', 'light']`である。`podiumDeck.theme('light')`で切り替えて`podiumDeck.theme()`で今の配色を得る。
+The chosen scheme is saved in the browser's `localStorage`. If it cannot be read, the slides use dark. `podiumDeck.themes` is `['dark', 'light']`. `podiumDeck.theme('light')` switches the scheme and `podiumDeck.theme()` returns the current one.
 
-カメラが移動している間に出す`thumbs/pNN.jpg`はダークの画像である。ライトにすると各ページのSVGにライトの規則を入れて同じ大きさのJPEGに描き直し、その画像に置き換える。描き直すのはライトにしたときに1回だけである。1枚ずつ間を空けて作る。描き終わる前の枠は移動中も画像の代わりにページをそのまま出す。
+The `thumbs/pNN.jpg` images shown while the camera moves are dark. In light mode, each page's SVG is re-rendered with the light rules into a JPEG of the same size, which replaces the thumbnail. This happens only once, the first time light mode is selected, one image at a time with pauses between them. Frames whose image is not ready yet show the live page while the camera moves.
 
-配色に合わせたい差し込みページは`<html>`の`data-theme`（`dark`か`light`）と次のCSS変数を使える。
+Inserted pages that should follow the scheme can use `data-theme` on `<html>` (`dark` or `light`) and these CSS variables.
 
-| 変数 | 内容 |
+| Variable | Meaning |
 |---|---|
-| `--pd-bg` | 背景 |
-| `--pd-panel` | パネル |
-| `--pd-line` | 線 |
-| `--pd-text` | 文字 |
-| `--pd-muted` | 弱い文字 |
-| `--pd-accent` | アクセント |
+| `--pd-bg` | Background |
+| `--pd-panel` | Panel |
+| `--pd-line` | Line |
+| `--pd-text` | Text |
+| `--pd-muted` | Muted text |
+| `--pd-accent` | Accent |
 
-### HTMLで書いたページを差し込む
+### Inserting pages written in HTML
 
-`--insert`と`--replace`に渡したフォルダは出力先の`extra/<フォルダの名前>/`へコピーされる。フォルダの`page.js`でページを定義する。画像などはこの場所から読み込む。
+Folders passed to `--insert` and `--replace` are copied to `extra/<folder name>/` in the output. The folder's `page.js` defines the page. Load images and other files from that location.
 
 ```js
 PAGES.push({
-  chapter: 0,                    // 入れる章（0始まり）
+  chapter: 0,                    // chapter to place it in (0-based)
   live: true,
-  whole: false,                  // trueにすると、スライドの枠を作らずにキャンバス全体を見せて、HTMLを画面に重ねる
-  html: '<div>...</div>',        // 1440×810の枠に入れるHTML
-  cam: function (tools) {},                  // wholeのページで、カメラの位置を{x, y, a, k}で返す。省略するとキャンバス全体が見える位置になる
-  enter: function (page, animate, tools) {}, // このページに着いたときに呼ばれる
-  notes: function (page, m, tools) {},       // 台本の位置が変わったときに呼ばれる。mはonnotesと同じ
-  leave: function (page) {},                 // このページを離れるときに呼ばれる
+  whole: false,                  // true: no slide frame; the whole canvas is shown and the HTML is laid over the screen
+  html: '<div>...</div>',        // HTML placed in the 1440×810 frame
+  cam: function (tools) {},                  // for whole pages, returns the camera position {x, y, a, k}. Defaults to showing the whole canvas
+  enter: function (page, animate, tools) {}, // called on arriving at this page
+  notes: function (page, m, tools) {},       // called when the script position changes. m is the same as in onnotes
+  leave: function (page) {},                 // called on leaving this page
 });
 ```
 
-`page`はページの要素である。`animate`は先へ進んで着いたときに`true`になる。戻ったときと次のスライドの表示では`false`になる。`tools`でカメラを動かせる。`fly(位置, 終わったときの関数)`は`{x, y, a, k}`の位置へ移す。`whole()`はキャンバス全体が見える位置、`frames()`は各スライドの位置を返す。`cam(位置)`はカメラをその場で置き換える。`dim(真偽)`はスライドを暗くする。差し込んだページは台本の1つの節に対応する。
-
+`page` is the page element. `animate` is `true` when you arrive by moving forward, and `false` when going back or in the next-slide preview. `tools` controls the camera. `fly(position, done)` moves to a `{x, y, a, k}` position. `whole()` returns the position that shows the whole canvas, and `frames()` returns each slide's position. `cam(position)` replaces the camera position instantly. `dim(bool)` dims the slides. An inserted page maps to one section of the script.
